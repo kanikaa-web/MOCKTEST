@@ -7,170 +7,236 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="app">
-    <canvas id="gameCanvas" aria-label="Hydra Thermopile game canvas"></canvas>
-
-    <!-- Minimal top HUD bar (hidden on title overlay until playing) -->
-    <header id="hud" class="hud hidden" aria-live="polite">
-      <div class="hud-left">
-        <div class="brand-mini">
-          <span class="brand-dot" aria-hidden="true"></span>
-          <span class="brand-name">HYDRA</span>
-        </div>
-        <div class="hud-pill level-pill">
-          <span id="hudLevelNum" class="level-num">1/4</span>
-          <span id="hudLevelName" class="level-name">UPPER WEIR</span>
+  <div id="app" class="desk">
+    <!-- Top command bar: Title · Level Pills · Guide / Mute / Restart -->
+    <header class="topbar" aria-label="Station controls">
+      <div class="topbar-brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div class="brand-copy">
+          <h1 class="topbar-title">HYDRA THERMOPILE</h1>
+          <span id="hudLevelName" class="topbar-sub">SECTOR 1 · UPPER WEIR</span>
         </div>
       </div>
 
-      <div class="hud-center">
-        <div class="emp-widget" id="empWidget" title="Next EMP pulse locks the most recently used switch">
-          <svg class="emp-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/>
-          </svg>
-          <span class="emp-label">EMP</span>
-          <div class="emp-track">
-            <div id="empFill" class="emp-fill"></div>
-          </div>
-          <span id="empTimer" class="emp-timer">10.0s</span>
-        </div>
+      <nav class="level-pills" id="topLevelPills" aria-label="Select sector">
+        <button class="pill active" data-level="0" type="button" title="Sector 1: Upper Weir">1</button>
+        <button class="pill" data-level="1" type="button" title="Sector 2: Braided Basin">2</button>
+        <button class="pill" data-level="2" type="button" title="Sector 3: Silt Locks">3</button>
+        <button class="pill" data-level="3" type="button" title="Sector 4: Hydra Core">4</button>
+      </nav>
 
-        <div class="doors-widget" title="Auxiliary doors charged">
-          <span class="doors-label">DOORS</span>
-          <div id="doorPips" class="door-pips"></div>
-        </div>
-      </div>
-
-      <div class="hud-right">
-        <div class="dredge-badge" id="dredgeBadge" title="Click silt slicks or throttled thermopiles to steam-dredge">
-          <span class="dredge-dot"></span>
-          <span id="dredgeLabel">DREDGE</span>
-        </div>
-        <span id="hudClock" class="hud-clock">00:00</span>
-        <button id="btnHelp" class="icon-btn" type="button" aria-label="Toggle controls legend" title="Legend (?)">?</button>
-        <button id="btnMute" class="icon-btn" type="button" aria-label="Toggle sound" title="Mute (M)">
-          <svg id="iconSoundOn" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zm0-7.5v2.1a7 7 0 0 1 0 10.8v2.1a9 9 0 0 0 0-15z" fill="currentColor"/>
-          </svg>
-          <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 10v4h4l5 4V6L7 10H3zm13.4 2l3.3 3.3-1.4 1.4L15 13.4l-3.3 3.3-1.4-1.4L13.6 12l-3.3-3.3 1.4-1.4L15 10.6l3.3-3.3 1.4 1.4L16.4 12z" fill="currentColor"/>
-          </svg>
+      <div class="topbar-actions">
+        <button id="btnGuide" class="ctrl-btn" type="button" aria-expanded="false" aria-controls="guideDrawer">
+          <span>GUIDE</span>
         </button>
-        <button id="btnRestart" class="icon-btn" type="button" aria-label="Restart level" title="Restart (R)">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-4.9 6H5a7 7 0 1 0 7-8z" fill="currentColor"/>
-          </svg>
+        <button id="btnMute" class="ctrl-btn" type="button" aria-pressed="false">
+          <span id="muteLabel">MUTE</span>
         </button>
-        <button id="btnPause" class="icon-btn" type="button" aria-label="Pause game" title="Pause (Space)">
-          <svg id="iconPause" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor"/>
-          </svg>
-          <svg id="iconPlay" class="hidden" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M7 5l12 7-12 7V5z" fill="currentColor"/>
-          </svg>
+        <button id="btnRestart" class="ctrl-btn accent" type="button">
+          <span>RESTART</span>
+        </button>
+        <button id="btnPause" class="ctrl-btn icon-only" type="button" aria-label="Pause or resume" title="Pause (Space)">
+          <svg id="iconPause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor"/></svg>
+          <svg id="iconPlay" class="hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7V5z" fill="currentColor"/></svg>
         </button>
       </div>
     </header>
 
-    <!-- Compact floating legend strip (toggleable via ?) -->
-    <aside id="legendBar" class="legend-bar hidden" aria-label="Quick icon legend">
-      <div class="legend-item">
-        <span class="swatch swatch-switch"></span>
-        <span><strong>Click Valve</strong> reroute ember heat</span>
-      </div>
-      <div class="legend-item">
-        <span class="swatch swatch-emp"></span>
-        <span><strong>EMP Pulse</strong> locks last flipped valve</span>
-      </div>
-      <div class="legend-item">
-        <span class="swatch swatch-silt"></span>
-        <span><strong>Click Silt</strong> steam-dredge slicks</span>
-      </div>
-      <div class="legend-item">
-        <span class="swatch swatch-door"></span>
-        <span><strong>100% Pile</strong> latches door open</span>
-      </div>
-    </aside>
+    <!-- Main single-screen workspace: 1000x650 canvas + Station Telemetry Console -->
+    <main class="workspace">
+      <section class="canvas-stage" aria-label="Braided delta aqueduct viewport">
+        <div class="canvas-frame">
+          <canvas id="gameCanvas" width="1000" height="650" aria-label="Hydra Thermopile 1000 by 650 canvas"></canvas>
 
-    <!-- Title overlay floating over live delta aqueduct canvas -->
-    <section id="titleOverlay" class="overlay">
-      <div class="title-card">
-        <div class="title-eyebrow">DELTA THERMAL NETWORK · 4 SECTORS</div>
-        <h1 class="game-title">
-          <span class="title-hydra">HYDRA</span>
-          <span class="title-thermo">THERMOPILE</span>
-        </h1>
-        <p class="title-sub">Route cooling ember heat through braided aqueducts. Outsmart EMP locks. Clear silted surges.</p>
-
-        <div class="level-select" id="titleLevelSelect" role="group" aria-label="Select starting level">
-          <button class="lvl-btn active" data-level="0" type="button"><span>1</span>Upper Weir</button>
-          <button class="lvl-btn" data-level="1" type="button"><span>2</span>Braided Basin</button>
-          <button class="lvl-btn" data-level="2" type="button"><span>3</span>Silt Locks</button>
-          <button class="lvl-btn" data-level="3" type="button"><span>4</span>Hydra Core</button>
-        </div>
-
-        <button id="btnStart" class="primary-btn" type="button">
-          <span>IGNITE AQUEDUCTS</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7V5z" fill="currentColor"/></svg>
-        </button>
-
-        <div class="title-hints">
-          <span><kbd>Click</kbd> Switch / Dredge</span>
-          <span><kbd>Space</kbd> Pause</span>
-          <span><kbd>R</kbd> Reset</span>
-          <span><kbd>M</kbd> Sound</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- Pause overlay -->
-    <section id="pauseOverlay" class="overlay hidden">
-      <div class="modal-card">
-        <div class="modal-eyebrow">FLOW SUSPENDED</div>
-        <h2 class="modal-title">PAUSED</h2>
-        <div class="modal-actions">
-          <button id="btnResume" class="primary-btn" type="button">RESUME</button>
-          <button id="btnPauseRestart" class="secondary-btn" type="button">RESTART SECTOR</button>
-          <button id="btnBackTitle" class="secondary-btn" type="button">SECTORS</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Level Complete / Final Victory overlay -->
-    <section id="completeOverlay" class="overlay hidden">
-      <div class="modal-card complete-card">
-        <div id="completeEyebrow" class="modal-eyebrow">SECTOR ONLINE</div>
-        <h2 id="completeTitle" class="modal-title">UPPER WEIR OPEN</h2>
-        <div class="rank-row">
-          <div id="completeRank" class="rank-badge">A</div>
-          <div class="stats-grid">
-            <div class="stat-box">
-              <span class="stat-label">TIME</span>
-              <span id="statTime" class="stat-val">00:34</span>
+          <!-- Floating Guide Drawer (toggled via GUIDE button or ?) -->
+          <aside id="guideDrawer" class="guide-drawer hidden" aria-label="Operator field guide">
+            <div class="guide-head">
+              <span>OPERATOR GUIDE</span>
+              <button id="btnCloseGuide" class="mini-close" type="button" aria-label="Close guide">×</button>
             </div>
-            <div class="stat-box">
-              <span class="stat-label">SWITCHES</span>
-              <span id="statSwitches" class="stat-val">12</span>
+            <div class="guide-grid">
+              <div class="guide-item">
+                <span class="swatch swatch-switch"></span>
+                <div><strong>Click Valve</strong> — Reroute cooling ember heat across braided aqueducts.</div>
+              </div>
+              <div class="guide-item">
+                <span class="swatch swatch-emp"></span>
+                <div><strong>EMP Pulse</strong> — Locks the last toggled valve. Flip a decoy switch just before discharge.</div>
+              </div>
+              <div class="guide-item">
+                <span class="swatch swatch-silt"></span>
+                <div><strong>Floodgates &amp; Silt</strong> — Surges throttle nearby piles &amp; leave silt slicks. Click slicks to steam-dredge.</div>
+              </div>
+              <div class="guide-item">
+                <span class="swatch swatch-door"></span>
+                <div><strong>Auxiliary Doors</strong> — Charge paired thermopiles to 100% to latch each bulkhead open.</div>
+              </div>
             </div>
-            <div class="stat-box">
-              <span class="stat-label">EMPs</span>
-              <span id="statEmps" class="stat-val">3</span>
+            <div class="guide-keys">
+              <span><kbd>Click</kbd> Switch / Dredge</span>
+              <span><kbd>1–4</kbd> Sector</span>
+              <span><kbd>Space</kbd> Pause</span>
+              <span><kbd>R</kbd> Restart</span>
+              <span><kbd>M</kbd> Mute</span>
             </div>
-            <div class="stat-box">
-              <span class="stat-label">SILT CLEARED</span>
-              <span id="statSilt" class="stat-val">4</span>
+          </aside>
+
+          <!-- Title overlay over live 1000x650 aqueduct canvas -->
+          <section id="titleOverlay" class="overlay">
+            <div class="title-card">
+              <div class="title-eyebrow">DELTA THERMAL NETWORK · 4 SECTORS</div>
+              <h2 class="game-title">
+                <span class="title-hydra">HYDRA</span>
+                <span class="title-thermo">THERMOPILE</span>
+              </h2>
+              <p class="title-sub">Route cooling ember heat through braided delta aqueducts, outsmart EMP valve locks, and dredge silted floodgate surges.</p>
+
+              <div class="level-select" id="titleLevelSelect" role="group" aria-label="Choose starting sector">
+                <button class="lvl-btn active" data-level="0" type="button"><span>1</span>Upper Weir</button>
+                <button class="lvl-btn" data-level="1" type="button"><span>2</span>Braided Basin</button>
+                <button class="lvl-btn" data-level="2" type="button"><span>3</span>Silt Locks</button>
+                <button class="lvl-btn" data-level="3" type="button"><span>4</span>Hydra Core</button>
+              </div>
+
+              <button id="btnStart" class="primary-btn" type="button">
+                <span>IGNITE AQUEDUCTS</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7V5z" fill="currentColor"/></svg>
+              </button>
+            </div>
+          </section>
+
+          <!-- Pause overlay -->
+          <section id="pauseOverlay" class="overlay hidden">
+            <div class="modal-card">
+              <div class="modal-eyebrow">FLOW SUSPENDED</div>
+              <h2 class="modal-title">PAUSED</h2>
+              <div class="modal-actions">
+                <button id="btnResume" class="primary-btn" type="button">RESUME</button>
+                <button id="btnPauseRestart" class="secondary-btn" type="button">RESTART</button>
+                <button id="btnBackTitle" class="secondary-btn" type="button">TITLE</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Sector Complete / Victory / Breach overlay -->
+          <section id="completeOverlay" class="overlay hidden">
+            <div class="modal-card complete-card">
+              <div id="completeEyebrow" class="modal-eyebrow">SECTOR ONLINE</div>
+              <h2 id="completeTitle" class="modal-title">UPPER WEIR OPEN</h2>
+              <div class="rank-row">
+                <div id="completeRank" class="rank-badge">A</div>
+                <div class="stats-grid">
+                  <div class="stat-box">
+                    <span class="stat-label">TIME</span>
+                    <span id="statTime" class="stat-val">00:34</span>
+                  </div>
+                  <div class="stat-box">
+                    <span class="stat-label">INTEGRITY</span>
+                    <span id="statIntegrity" class="stat-val">92%</span>
+                  </div>
+                  <div class="stat-box">
+                    <span class="stat-label">EMPs</span>
+                    <span id="statEmps" class="stat-val">3</span>
+                  </div>
+                  <div class="stat-box">
+                    <span class="stat-label">SILT CLEARED</span>
+                    <span id="statSilt" class="stat-val">4</span>
+                  </div>
+                </div>
+              </div>
+              <div class="modal-actions">
+                <button id="btnNextLevel" class="primary-btn" type="button">NEXT SECTOR</button>
+                <button id="btnReplayLevel" class="secondary-btn" type="button">REPLAY</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Compact diegetic status toast -->
+          <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- Right-side compact Station Telemetry Console -->
+      <aside class="console" aria-label="Station telemetry HUD">
+        <!-- 1. Core 2x2 Readouts: TIME · EMP · T TEMP · INTEGRITY -->
+        <div class="panel">
+          <div class="panel-grid-2">
+            <div class="readout">
+              <span class="ro-label">TIME</span>
+              <span id="hudClock" class="ro-val mono">00:00</span>
+              <span id="hudLevelNum" class="ro-sub">SEC 1/4</span>
+            </div>
+
+            <div class="readout emp-ro" id="empWidget">
+              <span class="ro-label cyan">EMP</span>
+              <span id="empTimer" class="ro-val mono cyan">11.0s</span>
+              <div class="mini-bar"><div id="empFill" class="mini-fill cyan-fill"></div></div>
+            </div>
+
+            <div class="readout">
+              <span class="ro-label amber">T · TEMP</span>
+              <span id="hudTemp" class="ro-val mono amber">680°C</span>
+              <div class="mini-bar"><div id="tempFill" class="mini-fill amber-fill"></div></div>
+            </div>
+
+            <div class="readout" id="integrityWidget">
+              <span class="ro-label ok">INTEGRITY</span>
+              <span id="hudIntegrity" class="ro-val mono ok">100%</span>
+              <div class="mini-bar"><div id="integrityFill" class="mini-fill ok-fill"></div></div>
             </div>
           </div>
         </div>
-        <div class="modal-actions">
-          <button id="btnNextLevel" class="primary-btn" type="button">NEXT SECTOR</button>
-          <button id="btnReplayLevel" class="secondary-btn" type="button">REPLAY</button>
-        </div>
-      </div>
-    </section>
 
-    <!-- Subtle diegetic toast for quick feedback -->
-    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+        <!-- 2. Door Charge -->
+        <div class="panel">
+          <div class="panel-head">
+            <span>DOOR CHARGE</span>
+            <span id="doorChargePct" class="panel-badge">0%</span>
+          </div>
+          <div class="mini-bar tall"><div id="doorChargeFill" class="mini-fill ok-fill"></div></div>
+          <div id="doorPips" class="door-list"></div>
+        </div>
+
+        <!-- 3. Ember Cores -->
+        <div class="panel">
+          <div class="panel-head">
+            <span>EMBER CORES</span>
+            <span id="coreCountBadge" class="panel-badge amber">1 ACTIVE</span>
+          </div>
+          <div id="coreList" class="core-list"></div>
+        </div>
+
+        <!-- 4. EMP Monitor -->
+        <div class="panel emp-panel" id="empMonitorPanel">
+          <div class="panel-head">
+            <span class="cyan">EMP MONITOR</span>
+            <span id="empPhaseBadge" class="panel-badge cyan">CHARGING</span>
+          </div>
+          <canvas id="empScope" width="236" height="44" aria-label="EMP waveform monitor"></canvas>
+          <div class="kv-grid">
+            <div class="kv"><span class="k">TARGET</span><span id="empTargetVal" class="v">NONE</span></div>
+            <div class="kv"><span class="k">LOCKED</span><span id="empLockedVal" class="v">—</span></div>
+            <div class="kv"><span class="k">PULSES</span><span id="empPulsesVal" class="v">0</span></div>
+            <div class="kv"><span class="k">CYCLE</span><span id="empCycleVal" class="v">11.0s</span></div>
+          </div>
+        </div>
+
+        <!-- 5. Station Telemetry -->
+        <div class="panel telemetry-panel">
+          <div class="panel-head">
+            <span>STATION TELEMETRY</span>
+            <span id="dredgeBadge" class="panel-badge silt">DREDGE RDY</span>
+          </div>
+          <div class="kv-grid">
+            <div class="kv"><span class="k">FLOW</span><span id="telFlow" class="v">0 L/s</span></div>
+            <div class="kv"><span class="k">SILT</span><span id="telSilt" class="v">0</span></div>
+            <div class="kv"><span class="k">SURGE</span><span id="telSurge" class="v">—</span></div>
+            <div class="kv"><span class="k">VALVES</span><span id="telValves" class="v">0</span></div>
+          </div>
+          <div id="telStatus" class="tel-status">NOMINAL · DELTA STABLE</div>
+        </div>
+      </aside>
+    </main>
   </div>
 
   <script src="audio.js"></script>
