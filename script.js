@@ -1942,11 +1942,39 @@
       ctx.arc(0, 0, 22, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rippling convection ring
+      // Slow faceted ember core within the molten intake pool.
+      ctx.save();
+      ctx.rotate(this.time * 0.28);
+      const core = ctx.createRadialGradient(-2, -3, 1, 0, 0, 13);
+      core.addColorStop(0, '#fff6cf');
+      core.addColorStop(0.52, '#ffb34e');
+      core.addColorStop(1, '#db5421');
+      ctx.fillStyle = core;
+      ctx.strokeStyle = 'rgba(255, 229, 164, 0.82)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2;
+        const x = Math.cos(angle) * 12;
+        const y = Math.sin(angle) * 12;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Rippling convection rings
       ctx.strokeStyle = `rgba(255, 248, 210, ${0.45 + pulse * 0.35})`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(0, 0, 9 + ((this.time * 18) % 12), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 142, 57, ${0.24 + pulse * 0.18})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17 + ((this.time * 12 + 6) % 10), 0, Math.PI * 2);
       ctx.stroke();
 
       // Tiny crisp label beneath
@@ -2135,6 +2163,27 @@
         ctx.fill();
       }
 
+      // Linked inlet and outlet ports show which branch the vane is feeding.
+      for (const edge of n.inEdges.concat(n.outEdges)) {
+        const otherId = edge.from === n.id ? edge.to : edge.from;
+        const other = this.nodeMap[otherId];
+        const angle = Math.atan2(other.y - n.y, other.x - n.x);
+        const active = edge.active && edge.flow > 0.015;
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.strokeStyle = active ? tempCoreColor(edge.temp, 0.86) : 'rgba(126, 157, 157, 0.42)';
+        ctx.lineWidth = active ? 2.4 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(15, 0);
+        ctx.lineTo(24, 0);
+        ctx.stroke();
+        ctx.fillStyle = active ? tempColor(edge.temp, 0.95) : '#26393b';
+        ctx.beginPath();
+        ctx.roundRect(21, -3.2, 6, 6.4, 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       // Directional brass diverter vane arrow
       ctx.save();
       ctx.rotate(n.vaneAngle);
@@ -2259,15 +2308,31 @@
       ctx.arc(0, 0, 16, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = n.completed ? '#a2ffc0' : (n.flow > 0.04 ? tempCoreColor(n.temp, 0.9) : '#7c6a4f');
-      ctx.lineWidth = 3;
+      ctx.fillStyle = n.completed ? '#a2ffc0' : (n.flow > 0.04 ? tempColor(n.temp, 0.95) : '#536b6b');
+      ctx.strokeStyle = n.completed ? '#d9ffe2' : '#172426';
+      ctx.lineWidth = 1;
       for (let i = 0; i < 4; i++) {
         ctx.rotate(Math.PI / 2);
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(12.5, 0);
+        ctx.moveTo(3, -3);
+        ctx.lineTo(10, -5.5);
+        ctx.lineTo(14, -2.5);
+        ctx.lineTo(14, 2.5);
+        ctx.lineTo(10, 5.5);
+        ctx.lineTo(3, 3);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
       }
+      ctx.fillStyle = n.completed ? '#eaffee' : tempCoreColor(n.temp, 0.95);
+      ctx.beginPath();
+      ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
 
       // Silt coating overlay when throttled
@@ -2323,10 +2388,10 @@
           ctx.fillRect(x + 2, y - h / 2 + 4, w - 4, h - 8);
         }
 
-        // Upper & lower sliding blast leaves
+        // Upper and lower sliding blast leaves
         const leafH = h * 0.5 - 2;
-        ctx.fillStyle = '#474036';
-        ctx.strokeStyle = d.open ? '#7be297' : '#b88f52';
+        ctx.fillStyle = d.open ? '#25483e' : '#344648';
+        ctx.strokeStyle = d.open ? '#7be297' : '#7d9a95';
         ctx.lineWidth = 2;
 
         // Top leaf
@@ -2335,6 +2400,30 @@
         // Bottom leaf
         ctx.fillRect(x + 6, y + 2 + slide, w - 12, leafH);
         ctx.strokeRect(x + 6, y + 2 + slide, w - 12, leafH);
+
+        ctx.strokeStyle = 'rgba(177, 205, 196, 0.24)';
+        ctx.lineWidth = 1;
+        for (const leafY of [y - h / 2 - slide, y + 2 + slide]) {
+          for (let rib = 1; rib <= 2; rib++) {
+            const ry = leafY + leafH * (rib / 3);
+            ctx.beginPath();
+            ctx.moveTo(x + 12, ry);
+            ctx.lineTo(x + w - 12, ry);
+            ctx.stroke();
+          }
+        }
+
+        ctx.fillStyle = d.open ? '#9dffd0' : '#a9c2ba';
+        for (const [bx, by] of [
+          [x + 10, y - h / 2 + 8 - slide],
+          [x + w - 10, y - h / 2 + 8 - slide],
+          [x + 10, y + h / 2 - 8 + slide],
+          [x + w - 10, y + h / 2 - 8 + slide]
+        ]) {
+          ctx.beginPath();
+          ctx.arc(bx, by, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // Progress chevron bars inside door frame
         if (!d.open) {
@@ -2363,6 +2452,36 @@
         ctx.fillText(d.label, x + w * 0.5, y + h / 2 + 13);
         ctx.restore();
       }
+
+      const exitOpen = this.doors.length > 0 && this.doors.every((d) => d.open);
+      const exitPulse = 0.52 + Math.sin(this.time * 3) * 0.12;
+      const gateX = 1256;
+      const gateY = VH * 0.5;
+      const gateW = 18;
+      const gateH = 116;
+      ctx.save();
+      ctx.fillStyle = '#102124';
+      ctx.fillRect(gateX, gateY - gateH / 2, gateW, gateH);
+      ctx.strokeStyle = exitOpen ? `rgba(132, 255, 202, ${exitPulse})` : '#607d7c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(gateX, gateY - gateH / 2, gateW, gateH);
+
+      if (exitOpen) {
+        ctx.fillStyle = `rgba(70, 224, 161, ${exitPulse * 0.35})`;
+        ctx.fillRect(gateX + 2, gateY - gateH / 2 + 2, gateW - 4, gateH - 4);
+      }
+
+      for (let bar = 0; bar < 4; bar++) {
+        const side = (bar - 1.5) / 1.5;
+        const slide = exitOpen ? side * 7 : 0;
+        ctx.fillStyle = exitOpen ? '#82e8b3' : '#668281';
+        ctx.fillRect(gateX + 4 + bar * 3 + slide, gateY - gateH / 2 + 5, 2, gateH - 10);
+      }
+      ctx.fillStyle = exitOpen ? '#c5ffe1' : '#8dadaa';
+      ctx.font = '800 8px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('EXIT', gateX + gateW / 2, gateY - gateH / 2 - 7);
+      ctx.restore();
     }
 
     _drawGantryAndEngineer(ctx) {
