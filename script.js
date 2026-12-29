@@ -2,6 +2,7 @@
 (function () {
   const VW = 1280;
   const VH = 720;
+  const HOT_STREAM_TEMP = 0.68;
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -191,6 +192,11 @@
       this.shake = 0;
       this.empFlash = 0;
       this.stats = { switches: 0, emps: 0, siltCleared: 0 };
+      this.thermalWaste = 0;
+      this.thermalInput = 0;
+      this.thermalWastePct = 0;
+      this.synergyHubs = 0;
+      this.synergyBonus = 0;
       this.toastTimer = 0;
       this.completeDelay = 0;
       this.pendingComplete = false;
@@ -580,6 +586,8 @@
         outEdges: [],
         flow: n.type === 'source' ? n.flow : 0,
         temp: n.type === 'source' ? n.temp : 0,
+        synergy: 0,
+        stokeCooldown: 0,
         activeOut: n.activeOut ?? 0,
         lockTimer: 0,
         lockDuration: def.empLockDuration,
@@ -587,6 +595,7 @@
         vaneAngle: 0,
         targetVaneAngle: 0,
         charge: 0,
+        synergy: 0,
         rotorAngle: 0,
         throttleTimer: 0,
         throttleMax: 0,
@@ -615,6 +624,7 @@
           cy: geom.cy,
           flow: 0,
           temp: 0,
+          synergy: 0,
           active: true,
           silt: 0,
           pulsePhase: idx * 0.7
@@ -668,6 +678,11 @@
       this.shake = 0;
       this.empFlash = 0;
       this.stats = { switches: 0, emps: 0, siltCleared: 0 };
+      this.thermalWaste = 0;
+      this.thermalInput = 0;
+      this.thermalWastePct = 0;
+      this.synergyHubs = 0;
+      this.synergyBonus = 0;
       this.pendingComplete = false;
       this.completeDelay = 0;
 
@@ -920,13 +935,23 @@
           n.flow = 0;
           n.temp = 0;
         }
+        n.synergy = 0;
       }
       for (const e of this.edges) {
         e.flow = 0;
         e.temp = 0;
+        e.synergy = 0;
         e.silt = 0;
         e.active = true;
       }
+      this.thermalInput = this.nodes.reduce(
+        (sum, n) => sum + (n.type === 'source' ? n.flow * n.temp : 0),
+        0
+      );
+      this.thermalWaste = 0;
+      this.thermalWastePct = 0;
+      this.synergyHubs = 0;
+      this.synergyBonus = 0;
 
       // Apply silt slick thickness to edges
       for (const s of this.slicks) {
@@ -950,19 +975,31 @@
         if (n.type !== 'source') {
           let totalFlow = 0;
           let weightedTemp = 0;
-          let activeInputs = 0;
+          let inheritedSynergy = 0;
           for (const ie of n.inEdges) {
             if (ie.flow > 0.01) {
               totalFlow += ie.flow;
               weightedTemp += ie.flow * ie.temp;
-              activeInputs++;
+              inheritedSynergy = Math.max(inheritedSynergy, ie.synergy);
             }
           }
           if (totalFlow > 0.01) {
-            // Recombining braided streams preserves & boosts ember heat slightly!
-            const mergeBoost = activeInputs >= 2 ? 1.14 : 1.0;
+            const hotInputs = n.inEdges
+              .filter((ie) => ie.flow > 0.01 && ie.temp >= HOT_STREAM_TEMP)
+              .map((ie) => ie.temp);
+            let confluenceBonus = 0;
+            if (hotInputs.length >= 2) {
+              const coolest = Math.min(...hotInputs);
+              const hottest = Math.max(...hotInputs);
+              const heat = clamp((coolest - HOT_STREAM_TEMP) / (1 - HOT_STREAM_TEMP), 0, 1);
+              const balance = hottest > 0 ? coolest / hottest : 0;
+              confluenceBonus = 0.12 + 0.12 * heat * balance;
+              this.synergyHubs++;
+              this.synergyBonus = Math.max(this.synergyBonus, confluenceBonus);
+            }
+            n.synergy = 1 - (1 - inheritedSynergy) * (1 - confluenceBonus);
             n.flow = Math.min(totalFlow, 1.55);
-            n.temp = clamp((weightedTemp / totalFlow) * mergeBoost, 0, 1.05);
+            n.temp = clamp(weightedTemp / totalFlow, 0, 1);
           } else {
             n.flow = 0;
             n.temp = 0;
@@ -974,7 +1011,7 @@
           n.outEdges.forEach((oe, idx) => {
             oe.active = idx === n.activeOut;
             if (oe.active && n.flow > 0.005) {
-              this._propagateEdge(oe, n.flow, n.temp, kCool);
+              this._propagateEdge(oe, n.flow, n.temp, kCool, n.synergy);
             }
           });
         } else if (n.type === 'split') {
@@ -983,7 +1020,7 @@
           for (const oe of n.outEdges) {
             oe.active = true;
             if (n.flow > 0.005) {
-              this._propagateEdge(oe, n.flow * share, n.temp * 0.96, kCool);
+              this._propagateEdge(oe, n.flow * share, n.temp * 0.96, kCool, n.synergy);
             }
           }
         } else if (n.type === 'crossing') {
@@ -992,7 +1029,7 @@
           for (const oe of n.outEdges) {
             oe.active = true;
             if (n.flow > 0.005) {
-              this._propagateEdge(oe, n.flow * share, n.temp * 0.94, kCool);
+              this._propagateEdge(oe, n.flow * share, n.temp * 0.94, kCool, n.synergy);
             }
           }
         } else if (n.type === 'source' || n.type === 'merge') {
@@ -1000,18 +1037,24 @@
           for (const oe of n.outEdges) {
             oe.active = true;
             if (n.flow > 0.005) {
-              this._propagateEdge(oe, n.flow / count, n.temp, kCool);
+              this._propagateEdge(oe, n.flow / count, n.temp, kCool, n.synergy);
             }
           }
         }
       }
+
+      this.thermalWastePct = this.thermalInput > 0.001
+        ? clamp((this.thermalWaste / this.thermalInput) * 100, 0, 100)
+        : 0;
     }
 
-    _propagateEdge(edge, inFlow, inTemp, kCool) {
+    _propagateEdge(edge, inFlow, inTemp, kCool, synergy = 0) {
       const lenFactor = Math.exp(-kCool * (edge.length / 1000));
       const siltDamp = 1 - 0.58 * clamp(edge.silt, 0, 1);
       edge.flow = inFlow * siltDamp;
       edge.temp = clamp(inTemp * lenFactor * (1 - 0.42 * clamp(edge.silt, 0, 1)), 0, 1);
+      edge.synergy = synergy;
+      this.thermalWaste += Math.max(0, inFlow * inTemp - edge.flow * edge.temp);
     }
 
     _fireEmp() {
