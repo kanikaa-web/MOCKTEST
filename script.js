@@ -163,6 +163,9 @@
       this.touchDpad = document.getElementById('touchDpad');
       this.touchDirections = new Map();
       this.heldDirections = new Set();
+      this.integrityWidget = document.getElementById('integrityWidget');
+      this.integrityEl = document.getElementById('hudIntegrity');
+      this.integrityFill = document.getElementById('integrityFill');
       this.doorPipsEl = document.getElementById('doorPips');
       this.coreListEl = document.getElementById('coreList');
       this.coreCountBadgeEl = document.getElementById('coreCountBadge');
@@ -209,6 +212,8 @@
       this.dredgeCd = 0;
       this.shake = 0;
       this.empFlash = 0;
+      this.damageFlash = 0;
+      this.integrity = 100;
       this.stats = { switches: 0, emps: 0, siltCleared: 0 };
       this.thermalWaste = 0;
       this.thermalInput = 0;
@@ -232,7 +237,10 @@
         actionY: 360,
         actionKind: 'wrench',
         walkPhase: 0,
-        moving: false
+        moving: false,
+        knockbackX: 0,
+        knockbackY: 0,
+        knockbackTimer: 0
       };
 
       // Cached procedural basalt/stone background texture
@@ -758,6 +766,8 @@
       this.dredgeCd = 0;
       this.shake = 0;
       this.empFlash = 0;
+      this.damageFlash = 0;
+      this.integrity = 100;
       this.stats = { switches: 0, emps: 0, siltCleared: 0 };
       this.thermalWaste = 0;
       this.thermalInput = 0;
@@ -775,6 +785,10 @@
       this.engineer.y = def.gantry.y;
       this.engineer.targetY = def.gantry.y;
       this.engineer.actionTimer = 0;
+      this.engineer.knockbackX = 0;
+      this.engineer.knockbackY = 0;
+      this.engineer.knockbackTimer = 0;
+      this.engineer.moving = false;
       this._clearMovementInput();
       this.touchDpad.classList.toggle('hidden', !startPlaying);
 
@@ -1356,7 +1370,10 @@
       const cx = fg.crossing;
       this.sound.playFloodSurge();
       this.shake = Math.max(this.shake, 5.5);
+      this.integrity = Math.max(0, this.integrity - (fg.integrityDamage || 8));
+      this.damageFlash = 0.42;
       this._spawnSiltSplash(cx.x, cx.y, fg.ang, 22);
+      this._knockEngineerBack(fg);
 
       // Expanding murky wave showing surge throttling reach
       this.waves.push({
@@ -1421,8 +1438,51 @@
       }
 
       if (throttledCount > 0) {
-        this.showToast('SILT SURGE · PILES THROTTLED', 1.6);
+        this.showToast(`GATE SURGE · INTEGRITY -${fg.integrityDamage || 8}% · PILES THROTTLED`, 1.8);
+      } else {
+        this.showToast(`GATE SURGE · INTEGRITY -${fg.integrityDamage || 8}%`, 1.6);
       }
+    }
+
+    _knockEngineerBack(fg) {
+      const eng = this.engineer;
+      const dx = fg.exitX - fg.gx;
+      const dy = fg.exitY - fg.gy;
+      const lengthSq = dx * dx + dy * dy;
+      const projection = lengthSq > 0
+        ? clamp(((eng.x - fg.gx) * dx + (eng.y - fg.gy) * dy) / lengthSq, 0, 1)
+        : 0;
+      const hitX = fg.gx + dx * projection;
+      const hitY = fg.gy + dy * projection;
+      let awayX = eng.x - hitX;
+      let awayY = eng.y - hitY;
+      const distance = Math.hypot(awayX, awayY);
+      const radius = fg.knockbackRadius || 132;
+      if (distance > radius) return false;
+      if (distance < 1) {
+        awayX = -dy;
+        awayY = dx;
+      }
+      const directionLength = Math.hypot(awayX, awayY) || 1;
+      const impulse = 430 * (1 - 0.3 * (distance / radius));
+      eng.knockbackX = (awayX / directionLength) * impulse;
+      eng.knockbackY = (awayY / directionLength) * impulse;
+      eng.knockbackTimer = 0.38;
+      eng.targetX = eng.x;
+      eng.targetY = eng.y;
+      eng.actionTimer = 0;
+      this._spawnSiltSplash(eng.x, eng.y, Math.atan2(awayY, awayX), 16);
+      this.waves.push({
+        x: eng.x,
+        y: eng.y,
+        r: 6,
+        maxR: 72,
+        life: 0.42,
+        maxLife: 0.42,
+        color: 'rgba(255, 170, 82, 0.82)',
+        lineWidth: 3.5
+      });
+      return true;
     }
 
     _addOrRefreshSlick(cfg) {
@@ -1479,42 +1539,63 @@
       }
 
       // Engineer motion
-      const activeDirections = new Set(this.heldDirections);
-      for (const direction of this.touchDirections.values()) activeDirections.add(direction);
-      const moveX = Number(activeDirections.has('right')) - Number(activeDirections.has('left'));
-      const moveY = Number(activeDirections.has('down')) - Number(activeDirections.has('up'));
-      const moveLength = Math.hypot(moveX, moveY);
-      if (moveLength > 0) {
-        this.engineer.moving = true;
-        this.engineer.x = clamp(this.engineer.x + (moveX / moveLength) * 260 * dt, 32, VW - 32);
-        this.engineer.y = clamp(this.engineer.y + (moveY / moveLength) * 260 * dt, 38, VH - 24);
-        this.engineer.targetX = this.engineer.x;
-        this.engineer.targetY = this.engineer.y;
-        if (moveX !== 0) this.engineer.facing = Math.sign(moveX);
-        this.engineer.walkPhase += dt * 13;
-      } else {
-        const dx = this.engineer.targetX - this.engineer.x;
-        const dy = this.engineer.targetY - this.engineer.y;
-        const distance = Math.hypot(dx, dy);
-        this.engineer.moving = distance > 2;
-        if (this.engineer.moving) {
-          const step = Math.min(distance, 260 * dt);
-          this.engineer.x += (dx / distance) * step;
-          this.engineer.y += (dy / distance) * step;
-          if (Math.abs(dx) > 2) this.engineer.facing = Math.sign(dx);
+      if (this.mode === 'playing') {
+        const activeDirections = new Set(this.heldDirections);
+        for (const direction of this.touchDirections.values()) activeDirections.add(direction);
+        const moveX = Number(activeDirections.has('right')) - Number(activeDirections.has('left'));
+        const moveY = Number(activeDirections.has('down')) - Number(activeDirections.has('up'));
+        const moveLength = Math.hypot(moveX, moveY);
+        const inSilt = this.slicks.some((s) => dist(this.engineer.x, this.engineer.y, s.x, s.y) <= s.radius);
+        const moveSpeed = 260 * (inSilt ? 0.68 : 1);
+
+        if (this.engineer.knockbackTimer > 0) {
+          this.engineer.x = clamp(this.engineer.x + this.engineer.knockbackX * dt, 32, VW - 32);
+          this.engineer.y = clamp(this.engineer.y + this.engineer.knockbackY * dt, 38, VH - 24);
+          this.engineer.knockbackTimer = Math.max(0, this.engineer.knockbackTimer - dt);
+          const drag = Math.exp(-5 * dt);
+          this.engineer.knockbackX *= drag;
+          this.engineer.knockbackY *= drag;
+          this.engineer.targetX = this.engineer.x;
+          this.engineer.targetY = this.engineer.y;
+          this.engineer.moving = true;
+          this.engineer.walkPhase += dt * 13;
+          if (this.engineer.knockbackTimer === 0) {
+            this.engineer.knockbackX = 0;
+            this.engineer.knockbackY = 0;
+          }
+        } else if (moveLength > 0) {
+          this.engineer.moving = true;
+          this.engineer.x = clamp(this.engineer.x + (moveX / moveLength) * moveSpeed * dt, 32, VW - 32);
+          this.engineer.y = clamp(this.engineer.y + (moveY / moveLength) * moveSpeed * dt, 38, VH - 24);
+          this.engineer.targetX = this.engineer.x;
+          this.engineer.targetY = this.engineer.y;
+          if (moveX !== 0) this.engineer.facing = Math.sign(moveX);
           this.engineer.walkPhase += dt * 13;
         } else {
-          this.engineer.x = this.engineer.targetX;
-          this.engineer.y = this.engineer.targetY;
+          const dx = this.engineer.targetX - this.engineer.x;
+          const dy = this.engineer.targetY - this.engineer.y;
+          const distance = Math.hypot(dx, dy);
+          this.engineer.moving = distance > 2;
+          if (this.engineer.moving) {
+            const step = Math.min(distance, moveSpeed * dt);
+            this.engineer.x += (dx / distance) * step;
+            this.engineer.y += (dy / distance) * step;
+            if (Math.abs(dx) > 2) this.engineer.facing = Math.sign(dx);
+            this.engineer.walkPhase += dt * 13;
+          } else {
+            this.engineer.x = this.engineer.targetX;
+            this.engineer.y = this.engineer.targetY;
+          }
         }
-      }
-      if (this.engineer.actionTimer > 0) {
-        this.engineer.actionTimer = Math.max(0, this.engineer.actionTimer - dt);
+        if (this.engineer.actionTimer > 0) {
+          this.engineer.actionTimer = Math.max(0, this.engineer.actionTimer - dt);
+        }
       }
 
       // Screen shake & EMP flash decay
       this.shake = Math.max(0, this.shake - dt * 18);
       this.empFlash = Math.max(0, this.empFlash - dt * 1.6);
+      this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
 
       // Toast decay
       if (this.toastTimer > 0) {
@@ -1740,6 +1821,15 @@
       this.hudLevelNum.textContent = `${this.levelIndex + 1}/${window.HYDRA_LEVELS.length}`;
       this.hudLevelName.textContent = this.level.name;
       this.hudClock.textContent = formatClock(this.elapsed);
+      const integrityPct = Math.round(this.integrity);
+      this.integrityEl.textContent = `${integrityPct}%`;
+      this.integrityWidget.classList.toggle('warn', integrityPct <= 60 && integrityPct > 25);
+      this.integrityWidget.classList.toggle('danger', integrityPct <= 25);
+      this.integrityEl.classList.toggle('ok', integrityPct > 60);
+      this.integrityEl.classList.toggle('warn-text', integrityPct <= 60);
+      this.integrityFill.classList.toggle('ok-fill', integrityPct > 60);
+      this.integrityFill.classList.toggle('warn-fill', integrityPct <= 60);
+      this.integrityFill.style.width = `${integrityPct}%`;
 
       const empPct = clamp((1 - this.empTimer / this.level.empInterval) * 100, 0, 100);
       this.empFill.style.width = `${empPct}%`;
@@ -1926,6 +2016,10 @@
       // 12. Subtle cyan EMP flash overlay
       if (this.empFlash > 0.01) {
         ctx.fillStyle = `rgba(92, 225, 255, ${this.empFlash * 0.22})`;
+        ctx.fillRect(0, 0, VW, VH);
+      }
+      if (this.damageFlash > 0.01) {
+        ctx.fillStyle = `rgba(255, 88, 62, ${this.damageFlash * 0.18})`;
         ctx.fillRect(0, 0, VW, VH);
       }
 
@@ -2181,6 +2275,34 @@
           : 1;
         const rattle = fg.state === 'telegraph' ? (Math.random() - 0.5) * 3 : 0;
 
+        if (fg.state === 'telegraph') {
+          const cx = fg.crossing;
+          const pulse = 0.55 + 0.45 * Math.sin(this.time * 18);
+          ctx.save();
+          ctx.lineCap = 'round';
+          for (let ring = 0; ring < 3; ring++) {
+            const radius = 30 + ring * 18 + Math.sin(this.time * 11 + ring) * 3;
+            const start = this.time * 2.2 + ring * 1.7;
+            ctx.strokeStyle = `rgba(255, 158, 70, ${0.38 + pulse * 0.3})`;
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            ctx.arc(cx.x, cx.y, radius, start, start + Math.PI * 0.9);
+            ctx.stroke();
+          }
+          for (let spoke = 0; spoke < 8; spoke++) {
+            const angle = (spoke / 8) * Math.PI * 2 + this.time * 0.42;
+            const jitter = Math.sin(this.time * 22 + spoke * 2.4) * 5;
+            ctx.strokeStyle = `rgba(255, 191, 100, ${0.32 + pulse * 0.42})`;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(cx.x + Math.cos(angle) * 20, cx.y + Math.sin(angle) * 20);
+            ctx.lineTo(cx.x + Math.cos(angle + 0.08) * (34 + jitter), cx.y + Math.sin(angle + 0.08) * (34 + jitter));
+            ctx.lineTo(cx.x + Math.cos(angle - 0.06) * (48 + jitter), cx.y + Math.sin(angle - 0.06) * (48 + jitter));
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
         // Active surging silt torrent across crossing
         if (fg.state === 'surge' || fg.state === 'drain') {
           const headFrac = fg.state === 'surge' ? clamp(fg.surgeProgress * 1.35, 0, 1) : 1;
@@ -2230,6 +2352,28 @@
         ctx.fillRect(-15, -23, 28, 46);
         ctx.strokeRect(-15, -23, 28, 46);
 
+        // Amber-black hazard rails mark the silt lock before it releases.
+        const stripePulse = fg.state === 'telegraph' || fg.state === 'surge'
+          ? 0.72 + 0.25 * Math.sin(this.time * 20)
+          : 0.42;
+        ctx.fillStyle = '#171a15';
+        ctx.fillRect(-15, -23, 5, 46);
+        ctx.fillRect(8, -23, 5, 46);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-15, -23, 5, 46);
+        ctx.rect(8, -23, 5, 46);
+        ctx.clip();
+        ctx.strokeStyle = `rgba(255, 163, 62, ${stripePulse})`;
+        ctx.lineWidth = 3.2;
+        for (let stripe = -28; stripe < 32; stripe += 10) {
+          ctx.beginPath();
+          ctx.moveTo(-20, stripe);
+          ctx.lineTo(18, stripe + 22);
+          ctx.stroke();
+        }
+        ctx.restore();
+
         // Rising olive-ochre silt pressure meter inside gate
         const barH = 36 * pressure;
         ctx.fillStyle = '#181c16';
@@ -2255,6 +2399,14 @@
         ctx.lineTo(15, 7);
         ctx.closePath();
         ctx.fill();
+
+        if (fg.state === 'telegraph') {
+          ctx.fillStyle = `rgba(255, 193, 104, ${stripePulse})`;
+          ctx.font = '900 7px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('LOCK', -1, 32);
+        }
 
         ctx.restore();
       }
@@ -2325,6 +2477,16 @@
         ctx.beginPath();
         ctx.arc(0, 0, r * 0.72, -Math.PI / 2, -Math.PI / 2 + s.strength * Math.PI * 2);
         ctx.stroke();
+
+        ctx.fillStyle = 'rgba(15, 19, 14, 0.84)';
+        ctx.beginPath();
+        ctx.roundRect(-25, r * 0.62, 50, 14, 4);
+        ctx.fill();
+        ctx.fillStyle = '#e2d99c';
+        ctx.font = '800 8px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('SLOW · 0.68x', 0, r * 0.62 + 7);
 
         ctx.restore();
       }
