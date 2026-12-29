@@ -26,34 +26,53 @@
     };
   }
 
-  /* Cooling ember heat color ramp (temp 0..1) */
+  /* Cool aqua through warm stone to ember flow color (temp 0..1) */
   function tempColor(temp, alpha = 1) {
     const t = clamp(temp, 0, 1);
     let r, g, b;
-    if (t < 0.35) {
-      const k = t / 0.35;
-      r = lerp(84, 178, k);
-      g = lerp(42, 62, k);
-      b = lerp(34, 32, k);
-    } else if (t < 0.7) {
-      const k = (t - 0.35) / 0.35;
-      r = lerp(178, 248, k);
-      g = lerp(62, 140, k);
-      b = lerp(32, 42, k);
+    if (t < 0.58) {
+      const k = t / 0.58;
+      r = lerp(39, 54, k);
+      g = lerp(105, 183, k);
+      b = lerp(129, 193, k);
+    } else if (t < 0.78) {
+      const k = (t - 0.58) / 0.2;
+      r = lerp(54, 244, k);
+      g = lerp(183, 222, k);
+      b = lerp(193, 169, k);
+    } else if (t < 0.9) {
+      const k = (t - 0.78) / 0.12;
+      r = lerp(244, 195, k);
+      g = lerp(222, 104, k);
+      b = lerp(169, 57, k);
     } else {
-      const k = (t - 0.7) / 0.3;
-      r = lerp(248, 255, k);
-      g = lerp(140, 236, k);
-      b = lerp(42, 176, k);
+      const k = (t - 0.9) / 0.1;
+      r = lerp(195, 255, k);
+      g = lerp(104, 139, k);
+      b = lerp(57, 52, k);
     }
     return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${alpha})`;
   }
 
   function tempCoreColor(temp, alpha = 1) {
     const t = clamp(temp, 0, 1);
-    const r = lerp(165, 255, t);
-    const g = lerp(88, 250, t);
-    const b = lerp(52, 214, t);
+    let r, g, b;
+    if (t < 0.58) {
+      const k = t / 0.58;
+      r = lerp(92, 150, k);
+      g = lerp(224, 255, k);
+      b = lerp(255, 225, k);
+    } else if (t < 0.78) {
+      const k = (t - 0.58) / 0.2;
+      r = lerp(150, 255, k);
+      g = lerp(255, 245, k);
+      b = lerp(225, 190, k);
+    } else {
+      const k = (t - 0.78) / 0.22;
+      r = 255;
+      g = lerp(245, 204, k);
+      b = lerp(190, 120, k);
+    }
     return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${alpha})`;
   }
 
@@ -145,7 +164,7 @@
       this.scale = 1;
       this.offsetX = 0;
       this.offsetY = 0;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 3);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
       // Game state
       this.mode = 'title'; // 'title' | 'playing' | 'paused' | 'complete'
@@ -223,7 +242,7 @@
       g.fillRect(0, 0, 560, VH);
 
       // Subtle carved ashlar stone tiles
-      g.strokeStyle = 'rgba(255, 240, 210, 0.032)';
+      g.strokeStyle = 'rgba(177, 212, 204, 0.065)';
       g.lineWidth = 1;
       const tileH = 44;
       for (let row = 0; row < Math.ceil(VH / tileH); row++) {
@@ -240,7 +259,7 @@
           g.stroke();
           // Occasional faint weathered block shade
           if (rng() < 0.25) {
-            g.fillStyle = rng() < 0.5 ? 'rgba(255,235,195,0.018)' : 'rgba(0,0,0,0.06)';
+            g.fillStyle = rng() < 0.5 ? 'rgba(173,208,198,0.028)' : 'rgba(0,0,0,0.075)';
             g.fillRect(x + 1, y + 1, 74, tileH - 2);
           }
         }
@@ -270,15 +289,28 @@
         g.fillRect(x, y, r, r);
       }
 
-      // Eastern Auxiliary Bulkhead Masonry Wall (where doors sit)
+      // Eastern auxiliary bulkhead ashlar wall
       const wallX = 1122;
       const wallGrad = g.createLinearGradient(wallX, 0, VW, 0);
-      wallGrad.addColorStop(0, '#2e2b25');
-      wallGrad.addColorStop(0.16, '#3a342c');
-      wallGrad.addColorStop(0.5, '#2b2822');
-      wallGrad.addColorStop(1, '#1a1916');
+      wallGrad.addColorStop(0, '#263a3c');
+      wallGrad.addColorStop(0.16, '#34494b');
+      wallGrad.addColorStop(0.5, '#283d3f');
+      wallGrad.addColorStop(1, '#17282a');
       g.fillStyle = wallGrad;
       g.fillRect(wallX, 0, VW - wallX, VH);
+
+      g.strokeStyle = 'rgba(164, 199, 193, 0.14)';
+      g.lineWidth = 1;
+      for (let row = 0, y = 0; y < VH; row++, y += tileH) {
+        g.beginPath();
+        g.moveTo(wallX + 4, y);
+        g.lineTo(VW, y);
+        for (let x = wallX + 36 + (row % 2) * 34; x < VW; x += 68) {
+          g.moveTo(x, y);
+          g.lineTo(x, Math.min(VH, y + tileH));
+        }
+        g.stroke();
+      }
 
       // Wall shadow cast onto delta basin
       const sh = g.createLinearGradient(wallX - 28, 0, wallX, 0);
@@ -287,25 +319,37 @@
       g.fillStyle = sh;
       g.fillRect(wallX - 28, 0, 28, VH);
 
-      // Brass trim line along eastern bulkhead
-      g.fillStyle = '#9e7a44';
+      // Aqua-glazed trim line along eastern bulkhead
+      g.fillStyle = '#5c8986';
       g.fillRect(wallX, 0, 4, VH);
-      g.fillStyle = '#5c4423';
+      g.fillStyle = '#284b4c';
       g.fillRect(wallX + 4, 0, 2, VH);
 
-      // Western Foundry Intake Wall
+      // Western foundry intake ashlar wall
       const westW = 78;
       const westGrad = g.createLinearGradient(0, 0, westW, 0);
-      westGrad.addColorStop(0, '#181512');
-      westGrad.addColorStop(0.75, '#2c2620');
-      westGrad.addColorStop(1, '#3d332a');
+      westGrad.addColorStop(0, '#111d20');
+      westGrad.addColorStop(0.75, '#25383a');
+      westGrad.addColorStop(1, '#34494a');
       g.fillStyle = westGrad;
       g.fillRect(0, 0, westW, VH);
-      g.fillStyle = '#9e7a44';
+      g.strokeStyle = 'rgba(164, 199, 193, 0.13)';
+      g.lineWidth = 1;
+      for (let row = 0, y = 0; y < VH; row++, y += tileH) {
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(westW, y);
+        for (let x = 26 + (row % 2) * 18; x < westW; x += 44) {
+          g.moveTo(x, y);
+          g.lineTo(x, Math.min(VH, y + tileH));
+        }
+        g.stroke();
+      }
+      g.fillStyle = '#5c8986';
       g.fillRect(westW - 4, 0, 4, VH);
 
-      // Corner brass rivets along walls
-      g.fillStyle = '#c8a05d';
+      // Corner stone rivets along bulkheads
+      g.fillStyle = '#86b9b1';
       for (let y = 78; y < VH - 30; y += 54) {
         g.beginPath();
         g.arc(wallX + 12, y, 2.3, 0, Math.PI * 2);
@@ -470,10 +514,10 @@
     }
 
     _resize() {
-      const rect = this.canvas.parentElement.getBoundingClientRect();
+      const rect = this.canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const width = Math.max(1, Math.round(rect.width * dpr));
       const height = Math.max(1, Math.round(rect.height * dpr));
       if (this.canvas.width !== width || this.canvas.height !== height || this.dpr !== dpr) {
@@ -1581,16 +1625,34 @@
         ctx.strokeStyle = 'rgba(0, 0, 0, 0.52)';
         ctx.lineWidth = 34;
         ctx.stroke();
-        // Masonry brass-limestone rim
-        ctx.strokeStyle = '#6f5b43';
+        // Slate blocks form the raised aqueduct banks.
+        ctx.strokeStyle = '#31494c';
         ctx.lineWidth = 27;
         ctx.stroke();
         // Inner bevel lip
-        ctx.strokeStyle = '#997d56';
+        ctx.strokeStyle = '#5c7b7c';
         ctx.lineWidth = 23;
         ctx.stroke();
+
         ctx.restore();
       }
+
+      ctx.save();
+      ctx.beginPath();
+      for (const e of this.edges) {
+        const stride = Math.max(1, Math.round(76 * (e.pts.length - 1) / e.length));
+        for (let i = stride; i < e.pts.length - stride; i += stride) {
+          const pt = e.pts[i];
+          const nx = Math.sin(pt.ang) * 10;
+          const ny = Math.cos(pt.ang) * 10;
+          ctx.moveTo(pt.x - nx, pt.y + ny);
+          ctx.lineTo(pt.x + nx, pt.y - ny);
+        }
+      }
+      ctx.strokeStyle = 'rgba(8, 18, 20, 0.58)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
 
       // Pass 2: dark wet channel bed
       for (const e of this.edges) {
@@ -1601,8 +1663,11 @@
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.quadraticCurveTo(e.cx, e.cy, b.x, b.y);
-        ctx.strokeStyle = '#151e22';
+        ctx.strokeStyle = '#102126';
         ctx.lineWidth = 17.5;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(115, 177, 174, 0.14)';
+        ctx.lineWidth = 1;
         ctx.stroke();
 
         // Inactive branch subtle dashed guide so routing reads cleanly
@@ -1645,7 +1710,7 @@
         ctx.lineWidth = width;
         ctx.stroke();
 
-        // Hot incandescent core stripe (cooling along edge)
+        // Fine reflected streaks make the stream read as moving water.
         const coreGrad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
         coreGrad.addColorStop(0, tempCoreColor(startTemp, 0.85));
         coreGrad.addColorStop(1, tempCoreColor(endTemp, 0.65));
@@ -1653,9 +1718,16 @@
         ctx.lineWidth = Math.max(2.2, width * 0.38);
         ctx.stroke();
 
-        // Flowing ember pulse beads moving along the curve
+        ctx.strokeStyle = tempCoreColor((startTemp + endTemp) * 0.5, 0.42);
+        ctx.lineWidth = Math.max(1.2, width * 0.16);
+        ctx.setLineDash([5, 13]);
+        ctx.lineDashOffset = -this.time * (38 + e.flow * 58);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Small surface glints travel with the channel flow.
         const speed = 78 + e.flow * 115;
-        const spacing = 54;
+        const spacing = 72;
         const count = Math.max(2, Math.floor(e.length / spacing));
         for (let i = 0; i < count; i++) {
           const frac = ((this.time * speed / e.length) + i / count + e.pulsePhase) % 1;
@@ -1901,13 +1973,30 @@
       ctx.arc(0, 0, n.type === 'merge' ? 10 : 8.5, 0, Math.PI * 2);
       ctx.fill();
 
-      if (n.type === 'merge' && n.inEdges.filter((e) => e.flow > 0.05).length >= 2) {
-        // Golden recombination ring
-        ctx.strokeStyle = '#ffe59c';
+      const activeInlets = n.inEdges.filter((e) => e.flow > 0.05);
+      if (n.type === 'merge' && activeInlets.length >= 2) {
+        ctx.strokeStyle = '#80ddd4';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, 19, 0, Math.PI * 2);
         ctx.stroke();
+
+        for (const edge of activeInlets) {
+          const pt = pointAlongEdge(edge, 0.8);
+          ctx.save();
+          ctx.translate(pt.x - n.x, pt.y - n.y);
+          ctx.rotate(pt.ang);
+          ctx.strokeStyle = tempCoreColor(edge.temp, 0.88);
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(-7, -5);
+          ctx.lineTo(0, 0);
+          ctx.lineTo(-7, 5);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
       ctx.restore();
     }
@@ -1956,8 +2045,25 @@
         ctx.stroke();
       }
 
-      // Corner brass bollards
-      ctx.fillStyle = '#d3ac68';
+      // Short ashlar bridge deck crosses above the meeting channels.
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      ctx.fillRect(-22, -5, 44, 14);
+      ctx.fillStyle = '#355052';
+      ctx.fillRect(-22, -8, 44, 12);
+      ctx.strokeStyle = '#759391';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-22, -8, 44, 12);
+      ctx.strokeStyle = 'rgba(11, 25, 27, 0.72)';
+      ctx.lineWidth = 1;
+      for (const x of [-8, 7]) {
+        ctx.beginPath();
+        ctx.moveTo(x, -7);
+        ctx.lineTo(x, 3);
+        ctx.stroke();
+      }
+
+      // Corner stone bollards
+      ctx.fillStyle = '#86b9b1';
       for (const [bx, by] of [[0, -25], [25, 0], [0, 25], [-25, 0]]) {
         ctx.beginPath();
         ctx.arc(bx, by, 2.7, 0, Math.PI * 2);
