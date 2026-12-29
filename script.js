@@ -124,7 +124,7 @@
       this.sound = new window.SoundEngine();
 
       // DOM elements
-      this.hud = document.getElementById('hud');
+      this.hud = document.querySelector('.console');
       this.hudLevelNum = document.getElementById('hudLevelNum');
       this.hudLevelName = document.getElementById('hudLevelName');
       this.empWidget = document.getElementById('empWidget');
@@ -132,9 +132,9 @@
       this.empTimerEl = document.getElementById('empTimer');
       this.doorPipsEl = document.getElementById('doorPips');
       this.dredgeBadge = document.getElementById('dredgeBadge');
-      this.dredgeLabel = document.getElementById('dredgeLabel');
+      this.dredgeLabel = document.getElementById('dredgeBadge');
       this.hudClock = document.getElementById('hudClock');
-      this.legendBar = document.getElementById('legendBar');
+      this.legendBar = document.getElementById('guideDrawer');
       this.toastEl = document.getElementById('toast');
 
       this.titleOverlay = document.getElementById('titleOverlay');
@@ -384,8 +384,16 @@
         this.startLevel(this.levelIndex);
       });
 
-      document.getElementById('btnHelp').addEventListener('click', () => {
+      document.getElementById('btnGuide').addEventListener('click', () => {
         this.legendBar.classList.toggle('hidden');
+        document.getElementById('btnGuide').setAttribute(
+          'aria-expanded',
+          String(!this.legendBar.classList.contains('hidden'))
+        );
+      });
+      document.getElementById('btnCloseGuide').addEventListener('click', () => {
+        this.legendBar.classList.add('hidden');
+        document.getElementById('btnGuide').setAttribute('aria-expanded', 'false');
       });
 
       document.getElementById('btnMute').addEventListener('click', () => {
@@ -451,8 +459,8 @@
 
     toggleMute() {
       const muted = this.sound.toggleMute();
-      document.getElementById('iconSoundOn').classList.toggle('hidden', muted);
-      document.getElementById('iconSoundOff').classList.toggle('hidden', !muted);
+      document.getElementById('muteLabel').textContent = muted ? 'UNMUTE' : 'MUTE';
+      document.getElementById('btnMute').setAttribute('aria-pressed', String(muted));
       this.showToast(muted ? 'SOUND OFF' : 'SOUND ON');
     }
 
