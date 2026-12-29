@@ -2,7 +2,7 @@
 (function () {
   const VW = 1280;
   const VH = 720;
-  const HOT_STREAM_TEMP = 0.68;
+  const HOT_STREAM_TEMP = 0.60;
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -1308,7 +1308,6 @@
 
       // Smooth vane interpolation
       for (const n of this.nodes) {
-        if (n.stokeCooldown > 0) n.stokeCooldown = Math.max(0, n.stokeCooldown - dt);
         if (n.type === 'switch') {
           let diff = n.targetVaneAngle - n.vaneAngle;
           while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1393,6 +1392,7 @@
 
       const sourceNodes = this.nodes.filter((n) => n.type === 'source');
       for (const source of sourceNodes) {
+        if (source.stokeCooldown > 0) source.stokeCooldown = Math.max(0, source.stokeCooldown - dt);
         source.temp = Math.max(0, source.temp - 0.0045 * dt);
         if (source.temp <= 0.001) source.temp = 0;
       }
