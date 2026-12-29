@@ -145,7 +145,7 @@
       this.scale = 1;
       this.offsetX = 0;
       this.offsetY = 0;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 3);
 
       // Game state
       this.mode = 'title'; // 'title' | 'playing' | 'paused' | 'complete'
@@ -325,6 +325,14 @@
 
     _bindEvents() {
       window.addEventListener('resize', () => this._resize());
+      document.addEventListener('visibilitychange', () => {
+        this.lastFrame = performance.now();
+      });
+
+      if ('ResizeObserver' in window) {
+        this.resizeObserver = new ResizeObserver(() => this._resize());
+        this.resizeObserver.observe(this.canvas.parentElement);
+      }
 
       this.canvas.addEventListener('mousemove', (e) => {
         const pt = this._clientToVirtual(e.clientX, e.clientY);
@@ -359,6 +367,10 @@
           }
         } else if (e.key === 'm' || e.key === 'M') {
           this.toggleMute();
+        } else if (/^[1-4]$/.test(e.key)) {
+          const index = Number(e.key) - 1;
+          if (this.mode === 'title') this._selectLevel(index);
+          else this.startLevel(index);
         } else if (e.key === '?') {
           this.legendBar.classList.toggle('hidden');
         } else if (e.key === 'Escape') {
@@ -372,10 +384,16 @@
       document.querySelectorAll('#titleLevelSelect .lvl-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           this.sound.unlock();
-          const idx = Number(btn.dataset.level);
-          document.querySelectorAll('#titleLevelSelect .lvl-btn').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          this.loadLevel(idx, false);
+          this._selectLevel(Number(btn.dataset.level));
+        });
+      });
+
+      document.querySelectorAll('#topLevelPills .pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          const index = Number(btn.dataset.level);
+          if (this.mode === 'title') this._selectLevel(index);
+          else this.startLevel(index);
         });
       });
 
@@ -438,11 +456,32 @@
       });
     }
 
+    _syncLevelButtons(index) {
+      document.querySelectorAll('#titleLevelSelect [data-level], #topLevelPills [data-level]').forEach((btn) => {
+        const selected = Number(btn.dataset.level) === index;
+        btn.classList.toggle('active', selected);
+        btn.setAttribute('aria-pressed', String(selected));
+      });
+    }
+
+    _selectLevel(index) {
+      const selectedIndex = clamp(index, 0, window.HYDRA_LEVELS.length - 1);
+      this.loadLevel(selectedIndex, false);
+    }
+
     _resize() {
       const rect = this.canvas.parentElement.getBoundingClientRect();
-      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-      this.canvas.width = Math.max(1, Math.floor(rect.width * this.dpr));
-      this.canvas.height = Math.max(1, Math.floor(rect.height * this.dpr));
+      if (!rect.width || !rect.height) return;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.round(rect.width * dpr));
+      const height = Math.max(1, Math.round(rect.height * dpr));
+      if (this.canvas.width !== width || this.canvas.height !== height || this.dpr !== dpr) {
+        this.dpr = dpr;
+        this.canvas.width = width;
+        this.canvas.height = height;
+      }
+
       const sx = rect.width / VW;
       const sy = rect.height / VH;
       this.scale = Math.min(sx, sy);
@@ -486,6 +525,7 @@
 
     loadLevel(index, startPlaying) {
       this.levelIndex = clamp(index, 0, window.HYDRA_LEVELS.length - 1);
+      this._syncLevelButtons(this.levelIndex);
       const def = window.HYDRA_LEVELS[this.levelIndex];
       this.level = def;
 
@@ -2406,10 +2446,12 @@
     }
 
     _loop(ts) {
-      const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastFrame) / 1000));
+      const dt = Math.min(0.05, Math.max(0, (ts - this.lastFrame) / 1000));
       this.lastFrame = ts;
-      this._update(dt);
-      this._render();
+      if (!document.hidden) {
+        if (dt > 0) this._update(dt);
+        this._render();
+      }
       requestAnimationFrame((next) => this._loop(next));
     }
   }
