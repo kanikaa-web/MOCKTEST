@@ -150,6 +150,16 @@
       this.empWidget = document.getElementById('empWidget');
       this.empFill = document.getElementById('empFill');
       this.empTimerEl = document.getElementById('empTimer');
+      this.empMonitorPanel = document.getElementById('empMonitorPanel');
+      this.empPhaseBadge = document.getElementById('empPhaseBadge');
+      this.empWarningBanner = document.getElementById('empWarningBanner');
+      this.empWarningMessage = document.getElementById('empWarningMessage');
+      this.empWarningCountdown = document.getElementById('empWarningCountdown');
+      this.empWarningFill = document.getElementById('empWarningFill');
+      this.empTargetEl = document.getElementById('empTargetVal');
+      this.empLockedEl = document.getElementById('empLockedVal');
+      this.empPulsesEl = document.getElementById('empPulsesVal');
+      this.empCycleEl = document.getElementById('empCycleVal');
       this.doorPipsEl = document.getElementById('doorPips');
       this.coreListEl = document.getElementById('coreList');
       this.coreCountBadgeEl = document.getElementById('coreCountBadge');
@@ -190,6 +200,8 @@
       this.elapsed = 0;
       this.empTimer = 10;
       this.empWarnPlayed = false;
+      this.empNoticeTimer = 0;
+      this.empNoticeTarget = null;
       this.lastUsedSwitchId = null;
       this.dredgeCd = 0;
       this.shake = 0;
@@ -688,6 +700,8 @@
       this.elapsed = 0;
       this.empTimer = def.empInterval;
       this.empWarnPlayed = false;
+      this.empNoticeTimer = 0;
+      this.empNoticeTarget = null;
       this.lastUsedSwitchId = null;
       this.dredgeCd = 0;
       this.shake = 0;
@@ -1187,9 +1201,23 @@
       if (target && target.type === 'switch') {
         target.lockTimer = this.level.empLockDuration;
         target.lockDuration = this.level.empLockDuration;
+        this.empNoticeTimer = 1.8;
+        this.empNoticeTarget = target.id;
         this._spawnSparks(target.x, target.y, 18, '#7ceaff');
+        this.waves.push({
+          x: target.x,
+          y: target.y,
+          r: 8,
+          maxR: 86,
+          life: 0.52,
+          maxLife: 0.52,
+          color: 'rgba(126, 234, 255, 0.92)',
+          lineWidth: 5.5
+        });
         this.showToast('EMP LOCKED LAST VALVE', 1.6);
       } else {
+        this.empNoticeTimer = 1.8;
+        this.empNoticeTarget = null;
         this._spawnSparks(pylon.x, pylon.y + 18, 12, '#7ceaff');
         this.showToast('EMP DISCHARGED', 1.2);
       }
@@ -1388,6 +1416,7 @@
 
       // Active gameplay simulation
       this.elapsed += dt;
+      if (this.empNoticeTimer > 0) this.empNoticeTimer = Math.max(0, this.empNoticeTimer - dt);
       if (this.dredgeCd > 0) this.dredgeCd = Math.max(0, this.dredgeCd - dt);
 
       const sourceNodes = this.nodes.filter((n) => n.type === 'source');
@@ -1563,7 +1592,15 @@
       const empPct = clamp((1 - this.empTimer / this.level.empInterval) * 100, 0, 100);
       this.empFill.style.width = `${empPct}%`;
       this.empTimerEl.textContent = `${Math.max(0, this.empTimer).toFixed(1)}s`;
-      this.empWidget.classList.toggle('warn', this.empTimer <= 2.4);
+      this.empWidget.classList.toggle('warn', this.mode === 'playing' && this.empTimer <= 2.4);
+      this.empTargetEl.textContent = this.lastUsedSwitchId ? this.lastUsedSwitchId.toUpperCase() : 'NONE';
+      const lockedSwitch = this.nodes.find((n) => n.type === 'switch' && n.lockTimer > 0);
+      this.empLockedEl.textContent = lockedSwitch
+        ? `${lockedSwitch.id.toUpperCase()} · ${lockedSwitch.lockTimer.toFixed(1)}s`
+        : '—';
+      this.empPulsesEl.textContent = String(this.stats.emps);
+      this.empCycleEl.textContent = `${Math.max(0, this.empTimer).toFixed(1)}s`;
+      this._syncEmpStatus();
 
       const cooling = this.dredgeCd > 0.01;
       this.dredgeBadge.classList.toggle('cooling', cooling);
@@ -1602,6 +1639,39 @@
         pip.classList.toggle('open', d.open);
         const fill = pip.querySelector('.door-pip-fill');
         fill.style.width = `${Math.round(d.progress * 100)}%`;
+      }
+    }
+
+    _syncEmpStatus() {
+      const imminent = this.mode === 'playing' && this.empTimer <= 2.4;
+      const lockActive = this.mode === 'playing' && !imminent && this.empNoticeTimer > 0;
+      const showBanner = imminent || lockActive;
+      this.empMonitorPanel.classList.toggle('warn', imminent);
+      this.empMonitorPanel.classList.toggle('lock-active', lockActive);
+      this.empPhaseBadge.classList.toggle('imminent', imminent);
+      this.empPhaseBadge.classList.toggle('lock-active', lockActive);
+      this.empPhaseBadge.textContent = imminent ? 'IMMINENT' : lockActive ? 'LOCK ACTIVE' : 'CHARGING';
+      this.empWarningBanner.classList.toggle('hidden', !showBanner);
+      this.empWarningBanner.classList.toggle('imminent', imminent);
+      this.empWarningBanner.classList.toggle('lock-active', lockActive);
+      if (!showBanner) return;
+
+      const target = this.empNoticeTarget ? this.nodeMap[this.empNoticeTarget] : null;
+      if (imminent) {
+        this.empWarningMessage.textContent = this.lastUsedSwitchId
+          ? `EMP DISCHARGE · ${this.lastUsedSwitchId.toUpperCase()} AT RISK`
+          : 'EMP DISCHARGE · NO VALVE TARGET';
+        this.empWarningCountdown.textContent = `${Math.max(0, this.empTimer).toFixed(1)}s`;
+        this.empWarningFill.style.width = `${clamp((this.empTimer / 2.4) * 100, 0, 100)}%`;
+      } else if (target && target.lockTimer > 0) {
+        this.empWarningMessage.textContent = `SHOCK CAGE ACTIVE · ${target.id.toUpperCase()} LOCKED`;
+        this.empWarningCountdown.textContent = `${target.lockTimer.toFixed(1)}s`;
+        this.empWarningFill.style.width =
+          `${clamp((target.lockTimer / (target.lockDuration || 1)) * 100, 0, 100)}%`;
+      } else {
+        this.empWarningMessage.textContent = 'EMP PULSE · NO VALVE TARGET';
+        this.empWarningCountdown.textContent = `${this.empNoticeTimer.toFixed(1)}s`;
+        this.empWarningFill.style.width = `${clamp((this.empNoticeTimer / 1.8) * 100, 0, 100)}%`;
       }
     }
 
@@ -2412,6 +2482,53 @@
       // Locked magnetic clamp X + countdown ring
       if (isLocked) {
         const frac = clamp(n.lockTimer / (n.lockDuration || 6), 0, 1);
+        const cagePulse = 0.62 + 0.3 * Math.sin(this.time * 24);
+        ctx.save();
+        ctx.fillStyle = `rgba(92, 225, 255, ${0.08 + cagePulse * 0.06})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 43, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(this.time * 0.8);
+        ctx.strokeStyle = `rgba(126, 234, 255, ${cagePulse})`;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 3]);
+        ctx.lineDashOffset = -this.time * 24;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = (i / 6) * Math.PI * 2;
+          const x = Math.cos(angle) * 42;
+          const y = Math.sin(angle) * 42;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const angle = (i / 6) * Math.PI * 2;
+          ctx.moveTo(Math.cos(angle) * 31, Math.sin(angle) * 31);
+          ctx.lineTo(Math.cos(angle) * 42, Math.sin(angle) * 42);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(205, 250, 255, ${0.6 + cagePulse * 0.35})`;
+        ctx.lineWidth = 1.8;
+        for (let i = 0; i < 3; i++) {
+          const angle = this.time * 7 + i * (Math.PI * 2 / 3);
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(angle) * 15, Math.sin(angle) * 15);
+          ctx.lineTo(Math.cos(angle + 0.18) * 21, Math.sin(angle + 0.18) * 21);
+          ctx.lineTo(Math.cos(angle - 0.12) * 28, Math.sin(angle - 0.12) * 28);
+          ctx.lineTo(Math.cos(angle + 0.08) * 36, Math.sin(angle + 0.08) * 36);
+          ctx.lineTo(Math.cos(angle) * 42, Math.sin(angle) * 42);
+          ctx.stroke();
+        }
+        ctx.restore();
+
         ctx.strokeStyle = 'rgba(92, 225, 255, 0.25)';
         ctx.lineWidth = 5;
         ctx.beginPath();

@@ -254,6 +254,86 @@ html, body {
   touch-action: none;
 }
 
+.emp-warning {
+  position: absolute;
+  z-index: 16;
+  top: 12px;
+  left: 50%;
+  width: min(440px, calc(100% - 24px));
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 19px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 8px 11px 7px;
+  border: 1px solid rgba(151, 235, 255, 0.72);
+  border-radius: 8px;
+  background: linear-gradient(110deg, rgba(28, 19, 53, 0.96), rgba(8, 24, 31, 0.96));
+  box-shadow: 0 0 18px rgba(111, 213, 255, 0.3), inset 0 0 12px rgba(189, 154, 255, 0.14);
+  pointer-events: none;
+}
+
+.emp-warning.imminent {
+  animation: empWarningPulse 0.72s ease-in-out infinite alternate;
+}
+
+.emp-warning.lock-active {
+  border-color: rgba(189, 154, 255, 0.82);
+}
+
+.emp-warning-icon {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--emp-violet);
+  color: #171126;
+  font-size: 12px;
+  font-weight: 1000;
+}
+
+.emp-warning-message {
+  min-width: 0;
+  overflow: hidden;
+  color: #c9f8ff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.09em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emp-warning-countdown {
+  color: #f0d7ff;
+  font-size: 12px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.emp-warning-meter {
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(205, 227, 255, 0.15);
+}
+
+.emp-warning-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #bd9aff, #65e9ff);
+  box-shadow: 0 0 9px rgba(101, 233, 255, 0.7);
+  transition: width 0.08s linear;
+}
+
+@keyframes empWarningPulse {
+  from { box-shadow: 0 0 12px rgba(111, 213, 255, 0.2), inset 0 0 10px rgba(189, 154, 255, 0.12); }
+  to { box-shadow: 0 0 24px rgba(111, 213, 255, 0.58), inset 0 0 14px rgba(189, 154, 255, 0.24); }
+}
+
 /* ─── Right Station Telemetry Console ─── */
 .console {
   width: 266px;
@@ -526,6 +606,23 @@ html, body {
 .emp-panel.warn {
   border-color: var(--cyan);
   box-shadow: 0 0 16px rgba(92, 225, 255, 0.26);
+}
+
+.emp-panel.lock-active {
+  border-color: var(--emp-violet);
+  box-shadow: 0 0 13px rgba(189, 154, 255, 0.22);
+}
+
+.panel-badge.imminent {
+  color: #d7faff;
+  background: rgba(92, 225, 255, 0.24);
+  animation: empWarningPulse 0.72s ease-in-out infinite alternate;
+}
+
+.panel-badge.lock-active {
+  color: #e2d4ff;
+  border-color: rgba(189, 154, 255, 0.58);
+  background: rgba(189, 154, 255, 0.16);
 }
 
 #empScope {

@@ -48,6 +48,15 @@
         <div class="canvas-frame">
           <canvas id="gameCanvas" width="1000" height="650" aria-label="Hydra Thermopile 1000 by 650 canvas"></canvas>
 
+          <div id="empWarningBanner" class="emp-warning hidden" role="status" aria-live="polite" aria-atomic="true">
+            <span class="emp-warning-icon" aria-hidden="true">!</span>
+            <span id="empWarningMessage" class="emp-warning-message">EMP DISCHARGE</span>
+            <span id="empWarningCountdown" class="emp-warning-countdown">2.4s</span>
+            <div class="emp-warning-meter" aria-hidden="true">
+              <div id="empWarningFill" class="emp-warning-fill"></div>
+            </div>
+          </div>
+
           <!-- Floating Guide Drawer (toggled via GUIDE button or ?) -->
           <aside id="guideDrawer" class="guide-drawer hidden" aria-label="Operator field guide">
             <div class="guide-head">
@@ -61,7 +70,7 @@
               </div>
               <div class="guide-item">
                 <span class="swatch swatch-emp"></span>
-                <div><strong>EMP Pulse</strong> — Locks the last toggled valve. Flip a decoy switch just before discharge.</div>
+                <div><strong>EMP Pulse</strong> — The countdown warns before each pulse; it shock-cages the last toggled valve. Flip a decoy switch before discharge.</div>
               </div>
               <div class="guide-item">
                 <span class="swatch swatch-silt"></span>
