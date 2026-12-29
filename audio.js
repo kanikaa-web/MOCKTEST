@@ -3,8 +3,10 @@
   class SoundEngine {
     constructor() {
       this.ctx = null;
+      this.masterGain = null;
       this.muted = false;
       this.noiseBuffer = null;
+      this.ambientStarted = false;
     }
 
     unlock() {
@@ -12,10 +14,53 @@
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : 0.8;
+        this.masterGain.connect(this.ctx.destination);
         this.noiseBuffer = this._createNoiseBuffer();
+        this._startAmbient();
       }
       if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
+        this.ctx.resume().catch((error) => console.warn('HYDRA audio could not resume:', error));
+      }
+    }
+
+    _startAmbient() {
+      if (this.ambientStarted) return;
+      this.ambientStarted = true;
+      const t = this.ctx.currentTime;
+
+      const hum = this.ctx.createOscillator();
+      const humGain = this.ctx.createGain();
+      hum.type = 'sine';
+      hum.frequency.setValueAtTime(47, t);
+      humGain.gain.setValueAtTime(0.028, t);
+      hum.connect(humGain);
+      humGain.connect(this.masterGain);
+      hum.start(t);
+
+      const overtone = this.ctx.createOscillator();
+      const overtoneGain = this.ctx.createGain();
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(94, t);
+      overtoneGain.gain.setValueAtTime(0.008, t);
+      overtone.connect(overtoneGain);
+      overtoneGain.connect(this.masterGain);
+      overtone.start(t);
+
+      if (this.noiseBuffer) {
+        const water = this.ctx.createBufferSource();
+        const filter = this.ctx.createBiquadFilter();
+        const waterGain = this.ctx.createGain();
+        water.buffer = this.noiseBuffer;
+        water.loop = true;
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(420, t);
+        waterGain.gain.setValueAtTime(0.006, t);
+        water.connect(filter);
+        filter.connect(waterGain);
+        waterGain.connect(this.masterGain);
+        water.start(t);
       }
     }
 
@@ -31,6 +76,11 @@
 
     toggleMute() {
       this.muted = !this.muted;
+      if (this.masterGain && this.ctx) {
+        const t = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(t);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.8, t, 0.025);
+      }
       return this.muted;
     }
 
@@ -51,7 +101,7 @@
       gain.gain.setValueAtTime(0.18, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       osc.start(t);
       osc.stop(t + 0.12);
 
@@ -68,10 +118,46 @@
         ng.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
         src.connect(filter);
         filter.connect(ng);
-        ng.connect(this.ctx.destination);
+        ng.connect(this.masterGain);
         src.start(t);
         src.stop(t + 0.07);
       }
+    }
+
+    playEmberStoke() {
+      if (!this._ready()) return;
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(165, t);
+      osc.frequency.exponentialRampToValueAtTime(420, t + 0.18);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.12, t + 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    }
+
+    playPickup() {
+      if (!this._ready()) return;
+      const t = this.ctx.currentTime;
+      [523.25, 659.25, 783.99].forEach((frequency, index) => {
+        const start = t + index * 0.055;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(frequency, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.linearRampToValueAtTime(0.075, start + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(start);
+        osc.stop(start + 0.36);
+      });
     }
 
     playLocked() {
@@ -89,7 +175,7 @@
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       osc.start(t);
       osc.stop(t + 0.17);
     }
@@ -106,7 +192,7 @@
       gain.gain.linearRampToValueAtTime(0.045, t + 0.24);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       osc.start(t);
       osc.stop(t + 0.4);
     }
@@ -124,7 +210,7 @@
       sg.gain.setValueAtTime(0.28, t);
       sg.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
       sub.connect(sg);
-      sg.connect(this.ctx.destination);
+      sg.connect(this.masterGain);
       sub.start(t);
       sub.stop(t + 0.55);
 
@@ -142,7 +228,7 @@
       zg.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
       zap.connect(zf);
       zf.connect(zg);
-      zg.connect(this.ctx.destination);
+      zg.connect(this.masterGain);
       zap.start(t);
       zap.stop(t + 0.3);
     }
@@ -159,7 +245,7 @@
       gain.gain.linearRampToValueAtTime(0.09, t + 0.06);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       osc.start(t);
       osc.stop(t + 0.34);
     }
@@ -183,7 +269,7 @@
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       src.start(t);
       src.stop(t + 0.9);
     }
@@ -205,7 +291,7 @@
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       src.start(t);
       src.stop(t + 0.26);
     }
@@ -227,7 +313,7 @@
         gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.06 + 0.72);
         osc.connect(filter);
         filter.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.masterGain);
         osc.start(t + idx * 0.06);
         osc.stop(t + idx * 0.06 + 0.76);
       });
@@ -245,7 +331,7 @@
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
         src.connect(f);
         f.connect(g);
-        g.connect(this.ctx.destination);
+        g.connect(this.masterGain);
         src.start(t);
         src.stop(t + 0.48);
       }
@@ -267,7 +353,7 @@
         gain.gain.linearRampToValueAtTime(0.11, start + 0.04);
         gain.gain.exponentialRampToValueAtTime(0.001, start + 0.9);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.masterGain);
         osc.start(start);
         osc.stop(start + 0.94);
       });

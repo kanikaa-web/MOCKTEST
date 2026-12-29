@@ -1081,7 +1081,7 @@
       this.engineer.actionTimer = 0.55;
       this._spawnSparks(source.x, source.y, 10, '#ffb35b');
       this._spawnPopup(`+${Math.round(gained * 100)}% HEAT`, source.x, source.y - 24, '#ffb35b');
-      this.sound.playSwitch();
+      this.sound.playEmberStoke();
       this.showToast(`${label} · +${Math.round(gained * 100)}%`, 1.25);
       return true;
     }
@@ -1270,6 +1270,7 @@
         this.integrity = clamp(this.integrity + 10, 0, 100);
         this._spawnSparks(pickup.x, pickup.y, 20, '#6de5db');
         this._spawnPopup('CORE +22% · REPAIR +10%', pickup.x, pickup.y - 24, '#8cf5e8');
+        this.sound.playPickup();
         this.waves.push({
           x: pickup.x,
           y: pickup.y,
@@ -1915,7 +1916,7 @@
           d.progress = 1;
           d.open = true;
           this.sound.playDoorOpen();
-          this._spawnPopup(`${d.label} OPEN`, d.x, d.y - 30, '#8cf5e8');
+          this._spawnPopup(`${d.label} OPEN`, 1138, d.y - 30, '#8cf5e8');
           this.shake = Math.max(this.shake, 5.2);
           for (const pid of d.piles) {
             const p = this.nodeMap[pid];
@@ -3828,9 +3829,39 @@
         ctx.save();
         ctx.globalAlpha = p.kind === 'steam' ? a * 0.45 : a;
         ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
+        if (p.kind === 'spark') {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = Math.max(0.8, p.r * 0.6);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
+          ctx.stroke();
+        } else if (p.kind === 'silt') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(Math.atan2(p.vy, p.vx));
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r * 1.3, p.r * 0.68, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      for (const popup of this.popups) {
+        const alpha = clamp(popup.life / popup.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = '800 10px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(7, 17, 19, 0.88)';
+        ctx.strokeText(popup.text, popup.x, popup.y);
+        ctx.fillStyle = popup.color;
+        ctx.fillText(popup.text, popup.x, popup.y);
         ctx.restore();
       }
     }
