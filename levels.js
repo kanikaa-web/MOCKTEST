@@ -191,82 +191,77 @@
 
     /* ──────────────────────────────────────────────────────────
        LEVEL 3 — SILT LOCKS
-       2 Ember Sources · 6 Switches · 3 Crossings · 3 Floodgates · 4 Piles · 2 Heavy Doors
+       3 Ember Sources · 5 Switches · Center Baffle Piers · 4 Crossings and Floodgates
+       4 Thermopiles · 2 Heavy Doors
        ────────────────────────────────────────────────────────── */
     {
       id: 3,
       name: 'SILT LOCKS',
-      parTime: 70,
-      empInterval: 8.6,
-      empLockDuration: 6.0,
-      empPylon: { x: 580, y: 88 },
+      parTime: 82,
+      empInterval: 8.2,
+      empLockDuration: 5.2,
+      empPylon: { x: 600, y: 86 },
       coolingFactor: 0.42,
       dredgeCooldown: 1.1,
-      chargeRate: 25,
+      chargeRate: 14.2,
       decayRate: 4.0,
+      coolantTempC: 12,
+      bafflePiers: [
+        { x: 560, y: 342, width: 42, height: 72 },
+        { x: 560, y: 438, width: 42, height: 72 }
+      ],
       nodes: [
-        { id: 'src1', type: 'source', x: 108, y: 254, flow: 1.1, temp: 1.0, label: 'BOILER A' },
-        { id: 'src2', type: 'source', x: 108, y: 526, flow: 1.1, temp: 1.0, label: 'BOILER B' },
+        { id: 'src1', type: 'source', x: 108, y: 190, flow: 1.05, temp: 1.0, label: 'NORTH BOILER' },
+        { id: 'src2', type: 'source', x: 108, y: 390, flow: 1.05, temp: 1.0, label: 'CENTER BOILER' },
+        { id: 'src3', type: 'source', x: 108, y: 590, flow: 1.05, temp: 1.0, label: 'SOUTH BOILER' },
 
-        { id: 'sw1', type: 'switch', x: 226, y: 254, activeOut: 0 },
-        { id: 'sw2', type: 'switch', x: 226, y: 526, activeOut: 1 },
+        { id: 'sw1', type: 'switch', x: 244, y: 190, activeOut: 1 },
+        { id: 'sw2', type: 'switch', x: 244, y: 390, activeOut: 0 },
+        { id: 'sw3', type: 'switch', x: 244, y: 590, activeOut: 0 },
 
-        { id: 'sp1', type: 'split', x: 356, y: 168 },
-        { id: 'cx1', type: 'crossing', x: 356, y: 390 },
-        { id: 'sp2', type: 'split', x: 356, y: 612 },
+        { id: 'cx1', type: 'crossing', x: 440, y: 278 },
+        { id: 'cx2', type: 'crossing', x: 440, y: 502 },
+        { id: 'sw4', type: 'switch', x: 605, y: 248, activeOut: 0 },
+        { id: 'sw5', type: 'switch', x: 605, y: 532, activeOut: 0 },
+        { id: 'cx3', type: 'crossing', x: 770, y: 272 },
+        { id: 'cx4', type: 'crossing', x: 770, y: 508 },
 
-        { id: 'sw3', type: 'switch', x: 520, y: 152, activeOut: 0 },
-        { id: 'sw5', type: 'switch', x: 514, y: 326, activeOut: 1 },
-        { id: 'sw6', type: 'switch', x: 514, y: 454, activeOut: 0 },
-        { id: 'sw4', type: 'switch', x: 520, y: 626, activeOut: 1 },
+        { id: 'mg1', type: 'merge', x: 858, y: 168 },
+        { id: 'mg2', type: 'merge', x: 858, y: 316 },
+        { id: 'mg3', type: 'merge', x: 858, y: 464 },
+        { id: 'mg4', type: 'merge', x: 858, y: 612 },
 
-        { id: 'cx2', type: 'crossing', x: 690, y: 244 },
-        { id: 'cx3', type: 'crossing', x: 690, y: 536 },
-
-        { id: 'mg1', type: 'merge', x: 848, y: 170 },
-        { id: 'mg2', type: 'merge', x: 848, y: 318 },
-        { id: 'mg3', type: 'merge', x: 848, y: 462 },
-        { id: 'mg4', type: 'merge', x: 848, y: 610 },
-
-        { id: 'p1', type: 'pile', x: 968, y: 170, doorId: 'd1', capacity: 100, label: 'U-1' },
-        { id: 'p2', type: 'pile', x: 968, y: 318, doorId: 'd1', capacity: 100, label: 'U-2' },
-        { id: 'p3', type: 'pile', x: 968, y: 462, doorId: 'd2', capacity: 100, label: 'L-1' },
-        { id: 'p4', type: 'pile', x: 968, y: 610, doorId: 'd2', capacity: 100, label: 'L-2' }
+        { id: 'p1', type: 'pile', x: 982, y: 168, doorId: 'd1', capacity: 100, label: 'T1' },
+        { id: 'p2', type: 'pile', x: 982, y: 316, doorId: 'd1', capacity: 100, label: 'T2' },
+        { id: 'p3', type: 'pile', x: 982, y: 464, doorId: 'd2', capacity: 100, label: 'T3' },
+        { id: 'p4', type: 'pile', x: 982, y: 612, doorId: 'd2', capacity: 100, label: 'T4' }
       ],
       edges: [
         { from: 'src1', to: 'sw1', curve: 0 },
         { from: 'src2', to: 'sw2', curve: 0 },
+        { from: 'src3', to: 'sw3', curve: 0 },
 
-        { from: 'sw1', to: 'sp1', outIndex: 0, curve: -18 },
-        { from: 'sw1', to: 'cx1', outIndex: 1, curve: 18 },
-        { from: 'sw2', to: 'cx1', outIndex: 0, curve: -18 },
-        { from: 'sw2', to: 'sp2', outIndex: 1, curve: 18 },
+        { from: 'sw1', to: 'mg1', outIndex: 0, curve: -12 },
+        { from: 'sw1', to: 'cx1', outIndex: 1, curve: 14 },
+        { from: 'sw2', to: 'cx1', outIndex: 0, curve: -14 },
+        { from: 'sw2', to: 'cx2', outIndex: 1, curve: 14 },
+        { from: 'sw3', to: 'cx2', outIndex: 0, curve: -14 },
+        { from: 'sw3', to: 'mg4', outIndex: 1, curve: 12 },
 
-        { from: 'sp1', to: 'sw3', curve: -12 },
-        { from: 'sp1', to: 'cx2', curve: 12 },
-
-        { from: 'cx1', to: 'sw5', curve: -14 },
-        { from: 'cx1', to: 'sw6', curve: 14 },
-
-        { from: 'sp2', to: 'cx3', curve: -12 },
-        { from: 'sp2', to: 'sw4', curve: 12 },
-
-        { from: 'sw3', to: 'mg1', outIndex: 0, curve: -14 },
-        { from: 'sw3', to: 'cx2', outIndex: 1, curve: 12 },
-
-        { from: 'sw5', to: 'cx2', outIndex: 0, curve: -14 },
-        { from: 'sw5', to: 'mg2', outIndex: 1, curve: 16 },
-
-        { from: 'sw6', to: 'mg3', outIndex: 0, curve: -16 },
-        { from: 'sw6', to: 'cx3', outIndex: 1, curve: 14 },
+        { from: 'cx1', to: 'mg1', curve: -14 },
+        { from: 'cx1', to: 'sw4', curve: 14 },
+        { from: 'cx2', to: 'sw5', curve: -14 },
+        { from: 'cx2', to: 'mg4', curve: 14 },
 
         { from: 'sw4', to: 'cx3', outIndex: 0, curve: -12 },
-        { from: 'sw4', to: 'mg4', outIndex: 1, curve: 14 },
+        { from: 'sw4', to: 'mg2', outIndex: 1, curve: 12 },
+        { from: 'sw5', to: 'cx4', outIndex: 0, curve: -12 },
+        { from: 'sw5', to: 'mg3', outIndex: 1, curve: 12 },
 
-        { from: 'cx2', to: 'mg1', curve: -14 },
-        { from: 'cx2', to: 'mg2', curve: 14 },
-        { from: 'cx3', to: 'mg3', curve: -14 },
-        { from: 'cx3', to: 'mg4', curve: 14 },
+        { from: 'cx3', to: 'mg1', curve: -14 },
+        { from: 'cx3', to: 'mg2', curve: 14 },
+        { from: 'cx4', to: 'mg3', curve: -14 },
+        { from: 'cx4', to: 'mg4', curve: 14 },
 
         { from: 'mg1', to: 'p1', curve: 0 },
         { from: 'mg2', to: 'p2', curve: 0 },
@@ -274,51 +269,73 @@
         { from: 'mg4', to: 'p4', curve: 0 }
       ],
       doors: [
-        { id: 'd1', label: 'UPPER BULKHEAD', y: 244, piles: ['p1', 'p2'] },
-        { id: 'd2', label: 'LOWER BULKHEAD', y: 536, piles: ['p3', 'p4'] }
+        { id: 'd1', label: 'UPPER BULKHEAD', y: 242, piles: ['p1', 'p2'] },
+        { id: 'd2', label: 'LOWER BULKHEAD', y: 538, piles: ['p3', 'p4'] }
       ],
       floodgates: [
         {
           id: 'fg1',
           crossingId: 'cx1',
-          gx: 356,
-          gy: 292,
-          exitX: 356,
-          exitY: 486,
-          interval: 13.5,
-          offset: 4.0,
-          throttleRadius: 270,
-          throttleDuration: 3.8,
-          throttleFactor: 0.34,
-          siltDuration: 12.5
+          gx: 440,
+          gy: 210,
+          exitX: 440,
+          exitY: 346,
+          interval: 20,
+          offset: 6,
+          warningDuration: 3.2,
+          throttleRadius: 280,
+          throttleDuration: 3.0,
+          throttleFactor: 0.54,
+          siltDuration: 10.5,
+          integrityDamage: 4
         },
         {
           id: 'fg2',
           crossingId: 'cx2',
-          gx: 690,
-          gy: 142,
-          exitX: 690,
-          exitY: 344,
-          interval: 12.8,
-          offset: 8.8,
-          throttleRadius: 315,
-          throttleDuration: 4.1,
-          throttleFactor: 0.32,
-          siltDuration: 13.0
+          gx: 440,
+          gy: 430,
+          exitX: 440,
+          exitY: 574,
+          interval: 22,
+          offset: 12,
+          warningDuration: 3.2,
+          throttleRadius: 280,
+          throttleDuration: 3.0,
+          throttleFactor: 0.54,
+          siltDuration: 10.5,
+          integrityDamage: 4
         },
         {
           id: 'fg3',
           crossingId: 'cx3',
-          gx: 690,
-          gy: 636,
-          exitX: 690,
-          exitY: 438,
-          interval: 13.2,
-          offset: 13.0,
-          throttleRadius: 315,
-          throttleDuration: 4.1,
-          throttleFactor: 0.32,
-          siltDuration: 13.0
+          gx: 770,
+          gy: 198,
+          exitX: 770,
+          exitY: 344,
+          interval: 24,
+          offset: 18,
+          warningDuration: 3.2,
+          throttleRadius: 290,
+          throttleDuration: 3.0,
+          throttleFactor: 0.54,
+          siltDuration: 10.5,
+          integrityDamage: 4
+        },
+        {
+          id: 'fg4',
+          crossingId: 'cx4',
+          gx: 770,
+          gy: 434,
+          exitX: 770,
+          exitY: 582,
+          interval: 26,
+          offset: 24,
+          warningDuration: 3.2,
+          throttleRadius: 290,
+          throttleDuration: 3.0,
+          throttleFactor: 0.54,
+          siltDuration: 10.5,
+          integrityDamage: 4
         }
       ],
       gantry: { x: 200, y: 690, width: 840 }
@@ -326,146 +343,155 @@
 
     /* ──────────────────────────────────────────────────────────
        LEVEL 4 — HYDRA CORE
-       3 Ember Sources · 7 Switches · 4 Crossings · 3 Floodgates · 5 Piles · 3 Auxiliary Doors
+       4 Ember Sources · 6 Switches · 4 Thermopiles · 3 Doors · 4 Floodgates
        ────────────────────────────────────────────────────────── */
     {
       id: 4,
       name: 'HYDRA CORE',
-      parTime: 86,
-      empInterval: 7.6,
-      empLockDuration: 5.8,
-      empPylon: { x: 560, y: 86 },
+      parTime: 100,
+      empInterval: 7.4,
+      empLockDuration: 5.4,
+      empPylon: { x: 640, y: 86 },
       coolingFactor: 0.44,
       dredgeCooldown: 1.15,
-      chargeRate: 25,
+      chargeRate: 12,
       decayRate: 4.4,
+      coolantTempC: 10,
       nodes: [
-        { id: 'src1', type: 'source', x: 108, y: 196, flow: 1.0, temp: 1.0, label: 'HEAD N' },
-        { id: 'src2', type: 'source', x: 108, y: 390, flow: 1.12, temp: 1.0, label: 'HEAD C' },
-        { id: 'src3', type: 'source', x: 108, y: 584, flow: 1.0, temp: 1.0, label: 'HEAD S' },
+        { id: 'src1', type: 'source', x: 108, y: 154, flow: 1.0, temp: 1.0, label: 'HEAD N1' },
+        { id: 'src2', type: 'source', x: 108, y: 290, flow: 1.0, temp: 1.0, label: 'HEAD N2' },
+        { id: 'src3', type: 'source', x: 108, y: 430, flow: 1.0, temp: 1.0, label: 'HEAD S1' },
+        { id: 'src4', type: 'source', x: 108, y: 568, flow: 1.0, temp: 1.0, label: 'HEAD S2' },
 
-        { id: 'sw1', type: 'switch', x: 230, y: 196, activeOut: 0 },
-        { id: 'sw2', type: 'switch', x: 230, y: 390, activeOut: 0 },
-        { id: 'sw3', type: 'switch', x: 230, y: 584, activeOut: 1 },
+        { id: 'sw1', type: 'switch', x: 232, y: 154, activeOut: 1 },
+        { id: 'sw2', type: 'switch', x: 232, y: 290, activeOut: 0 },
+        { id: 'sw3', type: 'switch', x: 232, y: 430, activeOut: 0 },
+        { id: 'sw4', type: 'switch', x: 232, y: 568, activeOut: 1 },
 
-        { id: 'sw4', type: 'switch', x: 382, y: 146, activeOut: 0 },
-        { id: 'cx1', type: 'crossing', x: 382, y: 294 },
-        { id: 'cx2', type: 'crossing', x: 382, y: 486 },
-        { id: 'sw5', type: 'switch', x: 382, y: 632, activeOut: 1 },
+        { id: 'cx1', type: 'crossing', x: 425, y: 224 },
+        { id: 'cx2', type: 'crossing', x: 425, y: 496 },
+        { id: 'sw5', type: 'switch', x: 548, y: 270, activeOut: 0 },
+        { id: 'sw6', type: 'switch', x: 548, y: 450, activeOut: 0 },
+        { id: 'cx3', type: 'crossing', x: 685, y: 224 },
+        { id: 'cx4', type: 'crossing', x: 685, y: 496 },
 
-        { id: 'sw6', type: 'switch', x: 534, y: 390, activeOut: 0 },
+        { id: 'mg1', type: 'merge', x: 850, y: 154 },
+        { id: 'mg2', type: 'merge', x: 850, y: 310 },
+        { id: 'mg3', type: 'merge', x: 850, y: 466 },
+        { id: 'mg4', type: 'merge', x: 850, y: 622 },
 
-        { id: 'cx3', type: 'crossing', x: 646, y: 222 },
-        { id: 'cx4', type: 'crossing', x: 646, y: 558 },
-
-        { id: 'sw7', type: 'switch', x: 706, y: 390, activeOut: 0 },
-
-        { id: 'mg1', type: 'merge', x: 846, y: 148 },
-        { id: 'mg2', type: 'merge', x: 846, y: 268 },
-        { id: 'mg3', type: 'merge', x: 846, y: 390 },
-        { id: 'mg4', type: 'merge', x: 846, y: 512 },
-        { id: 'mg5', type: 'merge', x: 846, y: 632 },
-
-        { id: 'p1', type: 'pile', x: 968, y: 148, doorId: 'd1', capacity: 100, label: 'N-1' },
-        { id: 'p2', type: 'pile', x: 968, y: 268, doorId: 'd1', capacity: 100, label: 'N-2' },
-        { id: 'p3', type: 'pile', x: 968, y: 390, doorId: 'd2', capacity: 100, label: 'C-0' },
-        { id: 'p4', type: 'pile', x: 968, y: 512, doorId: 'd3', capacity: 100, label: 'S-1' },
-        { id: 'p5', type: 'pile', x: 968, y: 632, doorId: 'd3', capacity: 100, label: 'S-2' }
+        { id: 'p1', type: 'pile', x: 976, y: 154, doorId: 'd1', capacity: 100, label: 'T1' },
+        { id: 'p2', type: 'pile', x: 976, y: 310, doorId: 'd2', capacity: 100, label: 'T2' },
+        { id: 'p3', type: 'pile', x: 976, y: 466, doorId: 'd2', capacity: 100, label: 'T3' },
+        { id: 'p4', type: 'pile', x: 976, y: 622, doorId: 'd3', capacity: 100, label: 'T4' }
       ],
       edges: [
         { from: 'src1', to: 'sw1', curve: 0 },
         { from: 'src2', to: 'sw2', curve: 0 },
         { from: 'src3', to: 'sw3', curve: 0 },
+        { from: 'src4', to: 'sw4', curve: 0 },
 
-        { from: 'sw1', to: 'sw4', outIndex: 0, curve: -14 },
-        { from: 'sw1', to: 'cx1', outIndex: 1, curve: 14 },
-
-        { from: 'sw2', to: 'cx1', outIndex: 0, curve: -16 },
-        { from: 'sw2', to: 'cx2', outIndex: 1, curve: 16 },
-
+        { from: 'sw1', to: 'mg1', outIndex: 0, curve: -10 },
+        { from: 'sw1', to: 'cx1', outIndex: 1, curve: 12 },
+        { from: 'sw2', to: 'cx1', outIndex: 0, curve: -14 },
+        { from: 'sw2', to: 'cx2', outIndex: 1, curve: 14 },
         { from: 'sw3', to: 'cx2', outIndex: 0, curve: -14 },
-        { from: 'sw3', to: 'sw5', outIndex: 1, curve: 14 },
+        { from: 'sw3', to: 'mg4', outIndex: 1, curve: 12 },
+        { from: 'sw4', to: 'cx3', outIndex: 0, curve: -18 },
+        { from: 'sw4', to: 'cx4', outIndex: 1, curve: 18 },
 
-        { from: 'sw4', to: 'mg1', outIndex: 0, curve: -12 },
-        { from: 'sw4', to: 'cx3', outIndex: 1, curve: 12 },
+        { from: 'cx1', to: 'mg1', curve: -14 },
+        { from: 'cx1', to: 'sw5', curve: 14 },
+        { from: 'cx2', to: 'sw6', curve: -14 },
+        { from: 'cx2', to: 'mg4', curve: 14 },
 
-        { from: 'cx1', to: 'cx3', curve: -16 },
-        { from: 'cx1', to: 'sw6', curve: 16 },
-
-        { from: 'cx2', to: 'sw6', curve: -16 },
-        { from: 'cx2', to: 'cx4', curve: 16 },
-
-        { from: 'sw5', to: 'cx4', outIndex: 0, curve: -12 },
-        { from: 'sw5', to: 'mg5', outIndex: 1, curve: 12 },
-
-        { from: 'sw6', to: 'mg3', outIndex: 0, curve: -68 },
-        { from: 'sw6', to: 'sw7', outIndex: 1, curve: 26 },
+        { from: 'sw5', to: 'cx3', outIndex: 0, curve: -12 },
+        { from: 'sw5', to: 'mg2', outIndex: 1, curve: 12 },
+        { from: 'sw6', to: 'cx4', outIndex: 0, curve: -12 },
+        { from: 'sw6', to: 'mg3', outIndex: 1, curve: 12 },
 
         { from: 'cx3', to: 'mg1', curve: -14 },
-        { from: 'cx3', to: 'mg2', curve: 12 },
-
-        { from: 'sw7', to: 'mg2', outIndex: 0, curve: -18 },
-        { from: 'sw7', to: 'mg4', outIndex: 1, curve: 18 },
-
-        { from: 'cx4', to: 'mg4', curve: -12 },
-        { from: 'cx4', to: 'mg5', curve: 14 },
+        { from: 'cx3', to: 'mg2', curve: 14 },
+        { from: 'cx4', to: 'mg3', curve: -14 },
+        { from: 'cx4', to: 'mg4', curve: 14 },
 
         { from: 'mg1', to: 'p1', curve: 0 },
         { from: 'mg2', to: 'p2', curve: 0 },
         { from: 'mg3', to: 'p3', curve: 0 },
-        { from: 'mg4', to: 'p4', curve: 0 },
-        { from: 'mg5', to: 'p5', curve: 0 }
+        { from: 'mg4', to: 'p4', curve: 0 }
       ],
       doors: [
-        { id: 'd1', label: 'NORTH GATE', y: 208, piles: ['p1', 'p2'] },
-        { id: 'd2', label: 'CORE SEAL', y: 390, piles: ['p3'] },
-        { id: 'd3', label: 'SOUTH GATE', y: 572, piles: ['p4', 'p5'] }
+        { id: 'd1', label: 'A1', y: 154, piles: ['p1'] },
+        { id: 'd2', label: 'A2', y: 388, piles: ['p2', 'p3'] },
+        { id: 'd3', label: 'A3', y: 622, piles: ['p4'] }
       ],
       floodgates: [
         {
           id: 'fg1',
           crossingId: 'cx1',
-          gx: 318,
-          gy: 224,
-          exitX: 446,
-          exitY: 364,
-          interval: 12.6,
-          offset: 3.6,
-          throttleRadius: 270,
-          throttleDuration: 3.8,
-          throttleFactor: 0.34,
-          siltDuration: 12.5
+          gx: 425,
+          gy: 156,
+          exitX: 425,
+          exitY: 292,
+          interval: 18,
+          offset: 5,
+          warningDuration: 3.2,
+          throttleRadius: 300,
+          throttleDuration: 3.2,
+          throttleFactor: 0.52,
+          siltDuration: 11,
+          integrityDamage: 4
         },
         {
           id: 'fg2',
-          crossingId: 'cx3',
-          gx: 646,
-          gy: 132,
-          exitX: 646,
-          exitY: 318,
-          interval: 11.8,
-          offset: 7.4,
-          throttleRadius: 342,
-          throttleDuration: 4.1,
-          throttleFactor: 0.3,
-          siltDuration: 13.5
+          crossingId: 'cx2',
+          gx: 425,
+          gy: 428,
+          exitX: 425,
+          exitY: 564,
+          interval: 20,
+          offset: 10,
+          warningDuration: 3.2,
+          throttleRadius: 300,
+          throttleDuration: 3.2,
+          throttleFactor: 0.52,
+          siltDuration: 11,
+          integrityDamage: 4
         },
         {
           id: 'fg3',
+          crossingId: 'cx3',
+          gx: 685,
+          gy: 156,
+          exitX: 685,
+          exitY: 292,
+          interval: 22,
+          offset: 15,
+          warningDuration: 3.2,
+          throttleRadius: 310,
+          throttleDuration: 3.2,
+          throttleFactor: 0.52,
+          siltDuration: 11,
+          integrityDamage: 4
+        },
+        {
+          id: 'fg4',
           crossingId: 'cx4',
-          gx: 646,
-          gy: 646,
-          exitX: 646,
-          exitY: 462,
-          interval: 12.2,
-          offset: 11.0,
-          throttleRadius: 342,
-          throttleDuration: 4.1,
-          throttleFactor: 0.3,
-          siltDuration: 13.5
+          gx: 685,
+          gy: 428,
+          exitX: 685,
+          exitY: 564,
+          interval: 24,
+          offset: 20,
+          warningDuration: 3.2,
+          throttleRadius: 310,
+          throttleDuration: 3.2,
+          throttleFactor: 0.52,
+          siltDuration: 11,
+          integrityDamage: 4
         }
       ],
-      gantry: { x: 200, y: 692, width: 840 }
+      gantry: { x: 200, y: 690, width: 840 }
     }
   ];
 })();

@@ -2198,28 +2198,31 @@
       // 4. Braided aqueduct stone trenches & flowing cooling ember heat
       this._drawAqueducts(ctx);
 
-      // 5. Floodgate housings & active surging silt waves
+      // 5. Center baffle piers
+      this._drawBafflePiers(ctx);
+
+      // 6. Floodgate housings & active surging silt waves
       this._drawFloodgatesAndSurges(ctx);
 
-      // 6. Slowly clearing drifting silt slicks
+      // 7. Slowly clearing drifting silt slicks
       this._drawSiltSlicks(ctx);
 
-      // 7. Nodes (sources, merges, splits, crossings, switches, thermopiles)
+      // 8. Nodes (sources, merges, splits, crossings, switches, thermopiles)
       this._drawNodes(ctx);
 
-      // 8. Eastern auxiliary bulkhead doors
+      // 9. Eastern auxiliary bulkhead doors
       this._drawDoors(ctx);
 
-      // 9. Maintenance gantry catwalk & live Engineer sprite
+      // 10. Maintenance gantry catwalk & live Engineer sprite
       this._drawGantryAndEngineer(ctx);
 
-      // 10. Overhead EMP Pulse Pylon & telegraph tether arc
+      // 11. Overhead EMP Pulse Pylon & telegraph tether arc
       this._drawEmpPylon(ctx);
 
-      // 11. Expanding rings & particles
+      // 12. Expanding rings & particles
       this._drawEffects(ctx);
 
-      // 12. Subtle cyan EMP flash overlay
+      // 13. Subtle cyan EMP flash overlay
       if (this.empFlash > 0.01) {
         ctx.fillStyle = `rgba(92, 225, 255, ${this.empFlash * 0.22})`;
         ctx.fillRect(0, 0, VW, VH);
@@ -2230,6 +2233,39 @@
       }
 
       ctx.restore();
+    }
+
+    _drawBafflePiers(ctx) {
+      for (const pier of this.level.bafflePiers || []) {
+        const halfWidth = pier.width / 2;
+        const halfHeight = pier.height / 2;
+        ctx.save();
+        ctx.translate(pier.x, pier.y);
+        ctx.fillStyle = '#303d39';
+        ctx.strokeStyle = '#829188';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-halfWidth + 6, -halfHeight);
+        ctx.lineTo(halfWidth - 6, -halfHeight);
+        ctx.lineTo(halfWidth, -halfHeight + 7);
+        ctx.lineTo(halfWidth, halfHeight - 7);
+        ctx.lineTo(halfWidth - 6, halfHeight);
+        ctx.lineTo(-halfWidth + 6, halfHeight);
+        ctx.lineTo(-halfWidth, halfHeight - 7);
+        ctx.lineTo(-halfWidth, -halfHeight + 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(191, 201, 178, 0.38)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-halfWidth + 7, -halfHeight + 8);
+        ctx.lineTo(halfWidth - 7, -halfHeight + 8);
+        ctx.moveTo(-halfWidth + 7, halfHeight - 8);
+        ctx.lineTo(halfWidth - 7, halfHeight - 8);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     _drawPowerConduits(ctx) {
