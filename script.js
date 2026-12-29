@@ -2055,6 +2055,40 @@
         }
       }
 
+      if (this.levelIndex === 2) {
+        const lowerPile = this.nodeMap.p4;
+        const lowerSwitch = this.nodeMap.sw5;
+        if (lowerPile && lowerPile.flow <= 0.05 && lowerSwitch && lowerSwitch.activeOut === 1) {
+          if (lowerSwitch.lockTimer > 0) {
+            return {
+              node: null,
+              text: `SW5 is EMP-locked for ${lowerSwitch.lockTimer.toFixed(1)}s; wait for its cage to clear.`
+            };
+          }
+          return {
+            node: lowerSwitch,
+            text: 'Toggle SW5 to send the lower branch through CX4 and charge T4.'
+          };
+        }
+      }
+
+      if (this.levelIndex === 3) {
+        const lowerPile = this.nodeMap.p4;
+        const lowerSwitch = this.nodeMap.sw6;
+        if (lowerPile && lowerPile.flow <= 0.05 && lowerSwitch && lowerSwitch.activeOut === 1) {
+          if (lowerSwitch.lockTimer > 0) {
+            return {
+              node: null,
+              text: `SW6 is EMP-locked for ${lowerSwitch.lockTimer.toFixed(1)}s; wait for its cage to clear.`
+            };
+          }
+          return {
+            node: lowerSwitch,
+            text: 'Toggle SW6 to route the south branch through CX4 and power A3.'
+          };
+        }
+      }
+
       const nextSwitch = this.nodes.find((node) => node.type === 'switch' && node.lockTimer <= 0);
       return nextSwitch
         ? { node: nextSwitch, text: 'Check the lowest thermopile charge and route heat with an unlocked valve.' }
@@ -2241,8 +2275,12 @@
         const halfHeight = pier.height / 2;
         ctx.save();
         ctx.translate(pier.x, pier.y);
-        ctx.fillStyle = '#303d39';
-        ctx.strokeStyle = '#829188';
+        const stone = ctx.createLinearGradient(-halfWidth, 0, halfWidth, 0);
+        stone.addColorStop(0, '#34413b');
+        stone.addColorStop(0.5, '#58645a');
+        stone.addColorStop(1, '#34413b');
+        ctx.fillStyle = stone;
+        ctx.strokeStyle = '#9aa79b';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(-halfWidth + 6, -halfHeight);
