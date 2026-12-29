@@ -160,6 +160,9 @@
       this.empLockedEl = document.getElementById('empLockedVal');
       this.empPulsesEl = document.getElementById('empPulsesVal');
       this.empCycleEl = document.getElementById('empCycleVal');
+      this.touchDpad = document.getElementById('touchDpad');
+      this.touchDirections = new Map();
+      this.heldDirections = new Set();
       this.doorPipsEl = document.getElementById('doorPips');
       this.coreListEl = document.getElementById('coreList');
       this.coreCountBadgeEl = document.getElementById('coreCountBadge');
@@ -222,12 +225,14 @@
         x: 640,
         targetX: 640,
         y: 120,
+        targetY: 120,
         facing: 1,
         actionTimer: 0,
         actionX: 640,
         actionY: 360,
         actionKind: 'wrench',
-        walkPhase: 0
+        walkPhase: 0,
+        moving: false
       };
 
       // Cached procedural basalt/stone background texture
@@ -424,28 +429,39 @@
       });
 
       window.addEventListener('keydown', (e) => {
+        const direction = this._movementDirection(e.key);
+        if (direction && this.mode === 'playing') {
+          this.heldDirections.add(direction);
+          e.preventDefault();
+          return;
+        }
+
         if (e.code === 'Space') {
-          if (this.mode === 'playing' && !e.repeat && this._stokeNearbyEmber()) {
+          if (this.mode === 'playing') {
             e.preventDefault();
-          } else if (this.mode === 'playing' || this.mode === 'paused') {
-            if (this.mode === 'playing' && e.repeat) return;
+            if (!e.repeat && !this._performNearbyAction()) this.togglePause();
+          } else if (this.mode === 'paused') {
             e.preventDefault();
             this.togglePause();
           }
         } else if ((e.key === 'e' || e.key === 'E') && this.mode === 'playing') {
-          if (!e.repeat) this._stokeNearbyEmber();
+          e.preventDefault();
+          if (!e.repeat) this._performNearbyAction();
         } else if ((e.key === 'f' || e.key === 'F') && this.mode === 'playing') {
           if (!e.repeat) this._stokeColdestEmber();
+        } else if ((e.key === 'q' || e.key === 'Q') && this.mode === 'playing') {
+          e.preventDefault();
+          if (!e.repeat) this._toggleNextUnlockedSwitch();
         } else if (e.key === 'r' || e.key === 'R') {
           if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'complete') {
             this.startLevel(this.levelIndex);
           }
         } else if (e.key === 'm' || e.key === 'M') {
           this.toggleMute();
-        } else if (/^[1-4]$/.test(e.key)) {
+        } else if (/^[1-6]$/.test(e.key)) {
           const index = Number(e.key) - 1;
-          if (this.mode === 'title') this._selectLevel(index);
-          else this.startLevel(index);
+          if (this.mode === 'title' && index < window.HYDRA_LEVELS.length) this._selectLevel(index);
+          else if (this.mode === 'playing') this._toggleSwitchHotkey(index);
         } else if (e.key === '?') {
           this.legendBar.classList.toggle('hidden');
         } else if (e.key === 'Escape') {
@@ -453,6 +469,36 @@
           if (this.mode === 'playing') this.togglePause();
           else if (this.mode === 'paused') this.togglePause();
         }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const direction = this._movementDirection(e.key);
+        if (direction) this.heldDirections.delete(direction);
+      });
+      window.addEventListener('blur', () => this._clearMovementInput());
+      document.querySelectorAll('#touchDpad [data-move]').forEach((button) => {
+        const direction = button.dataset.move;
+        const release = (e) => {
+          this.touchDirections.delete(e.pointerId);
+          if (![...this.touchDirections.values()].includes(direction)) {
+            button.classList.remove('pressed');
+          }
+        };
+        button.addEventListener('pointerdown', (e) => {
+          if (this.mode !== 'playing') return;
+          e.preventDefault();
+          this.touchDirections.set(e.pointerId, direction);
+          button.classList.add('pressed');
+          button.setPointerCapture(e.pointerId);
+        });
+        button.addEventListener('pointerup', release);
+        button.addEventListener('pointercancel', release);
+        button.addEventListener('lostpointercapture', release);
+      });
+      document.getElementById('touchInteract').addEventListener('click', () => {
+        if (this.mode !== 'playing') return;
+        this.sound.unlock();
+        this._performNearbyAction();
       });
 
       // Title level select buttons
@@ -582,12 +628,15 @@
 
     togglePause() {
       if (this.mode === 'playing') {
+        this._clearMovementInput();
         this.mode = 'paused';
+        this.touchDpad.classList.add('hidden');
         this.pauseOverlay.classList.remove('hidden');
         document.getElementById('iconPause').classList.add('hidden');
         document.getElementById('iconPlay').classList.remove('hidden');
       } else if (this.mode === 'paused') {
         this.mode = 'playing';
+        this.touchDpad.classList.remove('hidden');
         this.pauseOverlay.classList.add('hidden');
         document.getElementById('iconPause').classList.remove('hidden');
         document.getElementById('iconPlay').classList.add('hidden');
@@ -633,6 +682,9 @@
 
       this.nodeMap = {};
       for (const n of this.nodes) this.nodeMap[n.id] = n;
+      this._getSwitchesInHotkeyOrder().forEach((n, index) => {
+        n.hotkeyIndex = index + 1;
+      });
 
       // Build edges with cached curved geometry
       this.edges = def.edges.map((e, idx) => {
@@ -721,7 +773,10 @@
       this.engineer.x = gx;
       this.engineer.targetX = gx;
       this.engineer.y = def.gantry.y;
+      this.engineer.targetY = def.gantry.y;
       this.engineer.actionTimer = 0;
+      this._clearMovementInput();
+      this.touchDpad.classList.toggle('hidden', !startPlaying);
 
       // Pre-compute initial flow immediately so frame 1 looks gorgeous
       this._solveFlow();
@@ -835,6 +890,94 @@
       this.canvas.style.cursor = 'default';
     }
 
+    _movementDirection(key) {
+      return ({
+        arrowup: 'up',
+        w: 'up',
+        arrowdown: 'down',
+        s: 'down',
+        arrowleft: 'left',
+        a: 'left',
+        arrowright: 'right',
+        d: 'right'
+      })[key.toLowerCase()] || null;
+    }
+
+    _clearMovementInput() {
+      this.heldDirections.clear();
+      this.touchDirections.clear();
+      this.touchDpad.querySelectorAll('.pressed').forEach((button) => button.classList.remove('pressed'));
+    }
+
+    _performNearbyAction() {
+      if (this._toggleNearbySwitch()) return true;
+      return this._stokeNearbyEmber();
+    }
+
+    _toggleNearbySwitch() {
+      let closest = null;
+      let closestDistance = 62;
+      for (const n of this.nodes) {
+        if (n.type !== 'switch') continue;
+        const distance = dist(this.engineer.x, this.engineer.y, n.x, n.y);
+        if (distance <= closestDistance) {
+          closest = n;
+          closestDistance = distance;
+        }
+      }
+      if (!closest) return false;
+      this._toggleSwitchNode(closest);
+      return true;
+    }
+
+    _toggleSwitchHotkey(index) {
+      const switches = this._getSwitchesInHotkeyOrder();
+      const target = switches[index];
+      if (!target) {
+        this.showToast(`NO SWITCH ${index + 1}`, 1.1);
+        return;
+      }
+      this._toggleSwitchNode(target);
+    }
+
+    _toggleNextUnlockedSwitch() {
+      const switches = this._getSwitchesInHotkeyOrder();
+      const currentIndex = switches.findIndex((n) => n.id === this.lastUsedSwitchId);
+      for (let step = 1; step < switches.length; step++) {
+        const index = (currentIndex + step + switches.length) % switches.length;
+        const target = switches[index];
+        if (target.id !== this.lastUsedSwitchId && target.lockTimer <= 0) {
+          this._toggleSwitchNode(target);
+          return;
+        }
+      }
+      this.showToast('NO ALTERNATIVE UNLOCKED VALVE', 1.2);
+    }
+
+    _getSwitchesInHotkeyOrder() {
+      return this.nodes
+        .filter((n) => n.type === 'switch')
+        .sort((a, b) => a.x - b.x || a.y - b.y);
+    }
+
+    _toggleSwitchNode(node) {
+      if (node.lockTimer > 0) {
+        node.rejectShake = 0.28;
+        this.sound.playLocked();
+        this._spawnSparks(node.x, node.y, 7, '#5ce1ff');
+        this.showToast('VALVE EMP-LOCKED', 1.1);
+        return false;
+      }
+      node.activeOut = node.activeOut === 0 ? 1 : 0;
+      node.targetVaneAngle = this._switchTargetAngle(node);
+      this.lastUsedSwitchId = node.id;
+      this.stats.switches++;
+      this.sound.playSwitch();
+      this._spawnSparks(node.x, node.y, 8, '#ffd27d');
+      this._commandEngineer(node.x, node.y, 'wrench');
+      return true;
+    }
+
     _findEmberAt(x, y) {
       let closest = null;
       let closestDistance = Infinity;
@@ -897,20 +1040,7 @@
       // 1. Switch valve hit test
       for (const n of this.nodes) {
         if (n.type === 'switch' && dist(x, y, n.x, n.y) <= 31) {
-          if (n.lockTimer > 0) {
-            n.rejectShake = 0.28;
-            this.sound.playLocked();
-            this._spawnSparks(n.x, n.y, 7, '#5ce1ff');
-            this.showToast('VALVE EMP-LOCKED', 1.1);
-            return;
-          }
-          n.activeOut = n.activeOut === 0 ? 1 : 0;
-          n.targetVaneAngle = this._switchTargetAngle(n);
-          this.lastUsedSwitchId = n.id;
-          this.stats.switches++;
-          this.sound.playSwitch();
-          this._spawnSparks(n.x, n.y, 8, '#ffd27d');
-          this._commandEngineer(n.x, n.y, 'wrench');
+          this._toggleSwitchNode(n);
           return;
         }
       }
@@ -948,15 +1078,14 @@
     }
 
     _commandEngineer(tx, ty, kind) {
-      const g = this.level.gantry;
-      const clampedX = clamp(tx, g.x + 22, g.x + g.width - 22);
-      this.engineer.targetX = clampedX;
+      this.engineer.targetX = clamp(tx, 32, VW - 32);
+      this.engineer.targetY = clamp(ty, 38, VH - 24);
       this.engineer.actionX = tx;
       this.engineer.actionY = ty;
       this.engineer.actionKind = kind;
       this.engineer.actionTimer = 0.42;
-      if (Math.abs(clampedX - this.engineer.x) > 3) {
-        this.engineer.facing = clampedX >= this.engineer.x ? 1 : -1;
+      if (Math.abs(this.engineer.targetX - this.engineer.x) > 3) {
+        this.engineer.facing = this.engineer.targetX >= this.engineer.x ? 1 : -1;
       }
     }
 
@@ -1350,11 +1479,34 @@
       }
 
       // Engineer motion
-      const exDiff = this.engineer.targetX - this.engineer.x;
-      if (Math.abs(exDiff) > 2) {
-        const step = Math.sign(exDiff) * Math.min(Math.abs(exDiff), 260 * dt);
-        this.engineer.x += step;
+      const activeDirections = new Set(this.heldDirections);
+      for (const direction of this.touchDirections.values()) activeDirections.add(direction);
+      const moveX = Number(activeDirections.has('right')) - Number(activeDirections.has('left'));
+      const moveY = Number(activeDirections.has('down')) - Number(activeDirections.has('up'));
+      const moveLength = Math.hypot(moveX, moveY);
+      if (moveLength > 0) {
+        this.engineer.moving = true;
+        this.engineer.x = clamp(this.engineer.x + (moveX / moveLength) * 260 * dt, 32, VW - 32);
+        this.engineer.y = clamp(this.engineer.y + (moveY / moveLength) * 260 * dt, 38, VH - 24);
+        this.engineer.targetX = this.engineer.x;
+        this.engineer.targetY = this.engineer.y;
+        if (moveX !== 0) this.engineer.facing = Math.sign(moveX);
         this.engineer.walkPhase += dt * 13;
+      } else {
+        const dx = this.engineer.targetX - this.engineer.x;
+        const dy = this.engineer.targetY - this.engineer.y;
+        const distance = Math.hypot(dx, dy);
+        this.engineer.moving = distance > 2;
+        if (this.engineer.moving) {
+          const step = Math.min(distance, 260 * dt);
+          this.engineer.x += (dx / distance) * step;
+          this.engineer.y += (dy / distance) * step;
+          if (Math.abs(dx) > 2) this.engineer.facing = Math.sign(dx);
+          this.engineer.walkPhase += dt * 13;
+        } else {
+          this.engineer.x = this.engineer.targetX;
+          this.engineer.y = this.engineer.targetY;
+        }
       }
       if (this.engineer.actionTimer > 0) {
         this.engineer.actionTimer = Math.max(0, this.engineer.actionTimer - dt);
@@ -1677,6 +1829,8 @@
 
     _showCompleteOverlay() {
       this.mode = 'complete';
+      this._clearMovementInput();
+      this.touchDpad.classList.add('hidden');
       const isFinal = this.levelIndex === window.HYDRA_LEVELS.length - 1;
       const par = this.level.parTime;
       const ratio = this.elapsed / par;
@@ -1701,6 +1855,8 @@
     _showThermalBlackout() {
       this.thermalBlackout = true;
       this.mode = 'complete';
+      this._clearMovementInput();
+      this.touchDpad.classList.add('hidden');
       for (const source of this.nodes) {
         if (source.type === 'source') source.temp = 0;
       }
@@ -2385,6 +2541,19 @@
       ctx.save();
       ctx.translate(n.x + shakeX, n.y);
 
+      ctx.fillStyle = 'rgba(9, 20, 23, 0.94)';
+      ctx.strokeStyle = 'rgba(164, 226, 220, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(17, -34, 18, 14, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d9fff8';
+      ctx.font = '800 9px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(n.hotkeyIndex), 26, -27);
+
       // EMP Target Bracket ("NEXT LOCK" indicator)
       if (isEmpTarget) {
         const warn = this.empTimer <= 2.4;
@@ -2862,11 +3031,11 @@
       }
 
       // Engineer stands on top edge of foreground catwalk (slightly taller for readability)
-      const bob = Math.abs(eng.targetX - eng.x) > 2 ? Math.sin(eng.walkPhase) * 2.4 : Math.sin(this.time * 3) * 0.7;
+      const walking = eng.moving || Math.hypot(eng.targetX - eng.x, eng.targetY - eng.y) > 2;
+      const bob = walking ? Math.sin(eng.walkPhase) * 2.4 : Math.sin(this.time * 3) * 0.7;
       ctx.translate(eng.x, eng.y - 15 + bob);
       ctx.scale(1.12, 1.12);
 
-      const walking = Math.abs(eng.targetX - eng.x) > 2;
       const stride = walking ? Math.sin(eng.walkPhase) * 2 : Math.sin(this.time * 2) * 0.35;
 
       // Backpack, arms, and stepping legs establish a readable silhouette.

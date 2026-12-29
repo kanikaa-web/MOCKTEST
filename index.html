@@ -35,7 +35,7 @@
         <button id="btnRestart" class="ctrl-btn accent" type="button">
           <span>RESTART</span>
         </button>
-        <button id="btnPause" class="ctrl-btn icon-only" type="button" aria-label="Pause or resume" title="Pause (Space)">
+        <button id="btnPause" class="ctrl-btn icon-only" type="button" aria-label="Pause or resume" title="Pause (Escape)">
           <svg id="iconPause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor"/></svg>
           <svg id="iconPlay" class="hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7V5z" fill="currentColor"/></svg>
         </button>
@@ -55,6 +55,14 @@
             <div class="emp-warning-meter" aria-hidden="true">
               <div id="empWarningFill" class="emp-warning-fill"></div>
             </div>
+          </div>
+
+          <div id="touchDpad" class="touch-dpad hidden" role="group" aria-label="Move engineer">
+            <button class="dpad-button dpad-up" type="button" data-move="up" aria-label="Move up">▲</button>
+            <button class="dpad-button dpad-left" type="button" data-move="left" aria-label="Move left">◀</button>
+            <button id="touchInteract" class="dpad-button dpad-interact" type="button" aria-label="Toggle nearest unlocked valve">E</button>
+            <button class="dpad-button dpad-right" type="button" data-move="right" aria-label="Move right">▶</button>
+            <button class="dpad-button dpad-down" type="button" data-move="down" aria-label="Move down">▼</button>
           </div>
 
           <!-- Floating Guide Drawer (toggled via GUIDE button or ?) -->
@@ -82,14 +90,16 @@
               </div>
               <div class="guide-item">
                 <span class="swatch swatch-ember"></span>
-                <div><strong>Stoke Embers</strong> — Tap a core for +28%, press E/Space near one for +44%, or F to stoke the coldest core. Keep every core alive.</div>
+                <div><strong>Stoke Embers</strong> — Tap a core for +28%; E/Space near a core stokes +44% when no valve is in reach. F stokes the coldest core.</div>
               </div>
             </div>
             <div class="guide-keys">
               <span><kbd>Tap</kbd> Switch / Dredge</span>
-              <span><kbd>1–4</kbd> Sector</span>
-              <span><kbd>E</kbd> Stoke nearby · <kbd>Space</kbd> Stoke / Pause</span>
-              <span><kbd>F</kbd> Stoke coldest</span>
+              <span><kbd>Arrows / WASD</kbd> Move</span>
+              <span><kbd>E / Space</kbd> Toggle nearby valve</span>
+              <span><kbd>1–6</kbd> Switch · <kbd>Q</kbd> Next unlocked</span>
+              <span><kbd>F</kbd> Stoke coldest ember</span>
+              <span><kbd>Esc</kbd> Pause</span>
               <span><kbd>R</kbd> Restart</span>
               <span><kbd>M</kbd> Mute</span>
             </div>
