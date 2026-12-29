@@ -9,7 +9,7 @@
       id: 1,
       name: 'UPPER WEIR',
       parTime: 48,
-      empInterval: 32.0,
+      empInterval: 24.0,
       empLockDuration: 2.5,
       empPylon: { x: 640, y: 86 },
       coolingFactor: 0.36,

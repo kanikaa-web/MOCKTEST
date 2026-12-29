@@ -170,6 +170,8 @@
       this.integrityEl = document.getElementById('hudIntegrity');
       this.integrityFill = document.getElementById('integrityFill');
       this.tempLabelEl = document.getElementById('tempLabel');
+      this.doorChargePctEl = document.getElementById('doorChargePct');
+      this.doorChargeFillEl = document.getElementById('doorChargeFill');
       this.doorPipsEl = document.getElementById('doorPips');
       this.coreListEl = document.getElementById('coreList');
       this.coreCountBadgeEl = document.getElementById('coreCountBadge');
@@ -1938,8 +1940,17 @@
         if (source.temp > 0.001) activeCores++;
       }
       this.coreCountBadgeEl.textContent = `${activeCores} ACTIVE`;
-      document.getElementById('hudTemp').textContent = `${Math.round(averageHeat * 1000)}°C`;
-      document.getElementById('tempFill').style.width = `${Math.round(averageHeat * 100)}%`;
+      const coolantTempC = this.level.coolantTempC || 0;
+      const outlets = this.nodes.filter((node) => node.type === 'pile' && node.flow > 0.005);
+      const outletFlow = outlets.reduce((sum, node) => sum + node.flow, 0);
+      const outletHeat = outletFlow > 0
+        ? outlets.reduce((sum, node) => sum + node.flow * node.temp, 0) / outletFlow
+        : 0;
+      const monitoredHeat = coolantTempC > 0 ? outletHeat : averageHeat;
+      const waterTemp = coolantTempC + monitoredHeat * (1000 - coolantTempC);
+      this.tempLabelEl.textContent = coolantTempC > 0 ? `WATER OUT · ${coolantTempC}°C IN` : 'T · TEMP';
+      document.getElementById('hudTemp').textContent = `${Math.round(waterTemp)}°C`;
+      document.getElementById('tempFill').style.width = `${Math.round(monitoredHeat * 100)}%`;
       const flow = this.edges.reduce((sum, edge) => sum + edge.flow, 0);
       document.getElementById('telFlow').textContent = `${flow.toFixed(1)} L/s`;
       document.getElementById('telSilt').textContent = `${Math.round(this.thermalWastePct)}%`;
@@ -1948,6 +1959,13 @@
       document.getElementById('telValves').textContent = String(this.stats.switches);
       document.getElementById('telStatus').textContent =
         `SILT ${this.slicks.length} · ${sources.filter((source) => source.temp > 0).length} EMBERS LIVE`;
+
+      const doorProgress = this.doors.length
+        ? this.doors.reduce((sum, door) => sum + door.progress, 0) / this.doors.length
+        : 0;
+      const doorProgressPct = Math.round(doorProgress * 100);
+      this.doorChargePctEl.textContent = `${doorProgressPct}%`;
+      this.doorChargeFillEl.style.width = `${doorProgressPct}%`;
 
       for (const d of this.doors) {
         const pip = this.doorPipsEl.querySelector(`[data-door="${d.id}"]`);
@@ -1991,10 +2009,29 @@
       }
     }
 
+    _setTutorialStep(step, force = false) {
+      if (!force && step <= this.tutorialStep) return;
+      this.tutorialStep = step;
+      const hints = [
+        'Move with arrows/WASD or the D-pad. Both valves currently route heat north; toggle either one to feed the south thermopile.',
+        'Coolant enters at 18°C. Route heat to both piles; the A1 door opens when both thermopiles are fully charged.',
+        'Floodgate preview: amber stripes mark the south crossing. Clear the lane before the 5-second countdown ends.',
+        'Gentle EMP: the violet warning comes first, then briefly locks your last-used valve. This level’s lock lasts 2.5 seconds.'
+      ];
+      if (this.levelIndex !== 0 || this.mode !== 'playing' || step < 0 || step >= hints.length) {
+        this.tutorialCoach.classList.add('hidden');
+        return;
+      }
+      this.tutorialStepEl.textContent = `GUIDED HINT ${step + 1}/${hints.length}`;
+      this.tutorialTextEl.textContent = hints[step];
+      this.tutorialCoach.classList.remove('hidden');
+    }
+
     _showCompleteOverlay() {
       this.mode = 'complete';
       this._clearMovementInput();
       this.touchDpad.classList.add('hidden');
+      this.tutorialCoach.classList.add('hidden');
       const isFinal = this.levelIndex === window.HYDRA_LEVELS.length - 1;
       const par = this.level.parTime;
       const ratio = this.elapsed / par;
@@ -2021,6 +2058,7 @@
       this.mode = 'complete';
       this._clearMovementInput();
       this.touchDpad.classList.add('hidden');
+      this.tutorialCoach.classList.add('hidden');
       for (const source of this.nodes) {
         if (source.type === 'source') source.temp = 0;
       }
@@ -2374,6 +2412,15 @@
             ctx.lineTo(cx.x + Math.cos(angle - 0.06) * (48 + jitter), cx.y + Math.sin(angle - 0.06) * (48 + jitter));
             ctx.stroke();
           }
+          ctx.fillStyle = 'rgba(24, 20, 14, 0.9)';
+          ctx.beginPath();
+          ctx.roundRect(cx.x - 47, cx.y + 52, 94, 18, 5);
+          ctx.fill();
+          ctx.fillStyle = '#ffd28a';
+          ctx.font = '800 9px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`SURGE IN ${Math.max(0, fg.timer).toFixed(1)}s`, cx.x, cx.y + 61);
           ctx.restore();
         }
 

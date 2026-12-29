@@ -1149,6 +1149,21 @@ button:focus-visible {
 }
 
 @media (max-width: 640px), (max-height: 520px) {
+  .tutorial-coach {
+    top: 8px;
+    width: min(190px, calc(100% - 24px));
+    padding: 6px 8px;
+  }
+
+  .tutorial-step {
+    font-size: 8px;
+  }
+
+  .tutorial-coach p {
+    font-size: 8px;
+    line-height: 1.25;
+  }
+
   .topbar {
     height: auto;
     min-height: 0;
