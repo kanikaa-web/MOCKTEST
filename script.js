@@ -1,0 +1,2412 @@
+/* HYDRA THERMOPILE — Core Simulation, Input, and High-DPI Canvas Renderer */
+(function () {
+  const VW = 1280;
+  const VH = 720;
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+
+  function formatClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  /* Seeded PRNG for consistent procedural stone/grit textures */
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /* Cooling ember heat color ramp (temp 0..1) */
+  function tempColor(temp, alpha = 1) {
+    const t = clamp(temp, 0, 1);
+    let r, g, b;
+    if (t < 0.35) {
+      const k = t / 0.35;
+      r = lerp(84, 178, k);
+      g = lerp(42, 62, k);
+      b = lerp(34, 32, k);
+    } else if (t < 0.7) {
+      const k = (t - 0.35) / 0.35;
+      r = lerp(178, 248, k);
+      g = lerp(62, 140, k);
+      b = lerp(32, 42, k);
+    } else {
+      const k = (t - 0.7) / 0.3;
+      r = lerp(248, 255, k);
+      g = lerp(140, 236, k);
+      b = lerp(42, 176, k);
+    }
+    return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${alpha})`;
+  }
+
+  function tempCoreColor(temp, alpha = 1) {
+    const t = clamp(temp, 0, 1);
+    const r = lerp(165, 255, t);
+    const g = lerp(88, 250, t);
+    const b = lerp(52, 214, t);
+    return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${alpha})`;
+  }
+
+  /* Sample a quadratic Bezier edge into evenly usable polyline + length */
+  function buildEdgeGeometry(a, b, curveOffset) {
+    const mx = (a.x + b.x) * 0.5;
+    const my = (a.y + b.y) * 0.5;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lenChord = Math.hypot(dx, dy) || 1;
+    // Perpendicular vector
+    const nx = -dy / lenChord;
+    const ny = dx / lenChord;
+    const cx = mx + nx * curveOffset;
+    const cy = my + ny * curveOffset;
+
+    const steps = 28;
+    const pts = [];
+    let length = 0;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const omt = 1 - t;
+      const x = omt * omt * a.x + 2 * omt * t * cx + t * t * b.x;
+      const y = omt * omt * a.y + 2 * omt * t * cy + t * t * b.y;
+      if (i > 0) {
+        length += dist(pts[i - 1].x, pts[i - 1].y, x, y);
+      }
+      pts.push({ x, y, s: length });
+    }
+    return { pts, length, cx, cy };
+  }
+
+  function pointAlongEdge(edge, frac) {
+    const target = clamp(frac, 0, 1) * edge.length;
+    const pts = edge.pts;
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i].s >= target || i === pts.length - 1) {
+        const seg = pts[i].s - pts[i - 1].s || 1;
+        const k = clamp((target - pts[i - 1].s) / seg, 0, 1);
+        return {
+          x: lerp(pts[i - 1].x, pts[i].x, k),
+          y: lerp(pts[i - 1].y, pts[i].y, k),
+          ang: Math.atan2(pts[i].y - pts[i - 1].y, pts[i].x - pts[i - 1].x)
+        };
+      }
+    }
+    return { x: pts[0].x, y: pts[0].y, ang: 0 };
+  }
+
+  function minDistToEdge(edge, px, py) {
+    let best = Infinity;
+    let bestFrac = 0.5;
+    const pts = edge.pts;
+    for (let i = 0; i < pts.length; i++) {
+      const d = dist(pts[i].x, pts[i].y, px, py);
+      if (d < best) {
+        best = d;
+        bestFrac = pts[i].s / (edge.length || 1);
+      }
+    }
+    return { dist: best, frac: bestFrac };
+  }
+
+  class HydraGame {
+    constructor() {
+      this.canvas = document.getElementById('gameCanvas');
+      this.ctx = this.canvas.getContext('2d');
+      this.sound = new window.SoundEngine();
+
+      // DOM elements
+      this.hud = document.getElementById('hud');
+      this.hudLevelNum = document.getElementById('hudLevelNum');
+      this.hudLevelName = document.getElementById('hudLevelName');
+      this.empWidget = document.getElementById('empWidget');
+      this.empFill = document.getElementById('empFill');
+      this.empTimerEl = document.getElementById('empTimer');
+      this.doorPipsEl = document.getElementById('doorPips');
+      this.dredgeBadge = document.getElementById('dredgeBadge');
+      this.dredgeLabel = document.getElementById('dredgeLabel');
+      this.hudClock = document.getElementById('hudClock');
+      this.legendBar = document.getElementById('legendBar');
+      this.toastEl = document.getElementById('toast');
+
+      this.titleOverlay = document.getElementById('titleOverlay');
+      this.pauseOverlay = document.getElementById('pauseOverlay');
+      this.completeOverlay = document.getElementById('completeOverlay');
+
+      // Viewport transform
+      this.scale = 1;
+      this.offsetX = 0;
+      this.offsetY = 0;
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // Game state
+      this.mode = 'title'; // 'title' | 'playing' | 'paused' | 'complete'
+      this.levelIndex = 0;
+      this.level = null;
+      this.nodes = [];
+      this.nodeMap = {};
+      this.edges = [];
+      this.doors = [];
+      this.floodgates = [];
+      this.slicks = [];
+      this.particles = [];
+      this.waves = []; // EMP / surge / dredge expanding rings
+      this.hover = null; // { kind, ref, x, y }
+      this.mouseV = { x: VW / 2, y: VH / 2 };
+
+      // Dynamic timers / stats
+      this.time = 0;
+      this.elapsed = 0;
+      this.empTimer = 10;
+      this.empWarnPlayed = false;
+      this.lastUsedSwitchId = null;
+      this.dredgeCd = 0;
+      this.shake = 0;
+      this.empFlash = 0;
+      this.stats = { switches: 0, emps: 0, siltCleared: 0 };
+      this.toastTimer = 0;
+      this.completeDelay = 0;
+      this.pendingComplete = false;
+
+      // Animated engineer on maintenance gantry
+      this.engineer = {
+        x: 640,
+        targetX: 640,
+        y: 120,
+        facing: 1,
+        actionTimer: 0,
+        actionX: 640,
+        actionY: 360,
+        actionKind: 'wrench',
+        walkPhase: 0
+      };
+
+      // Cached procedural basalt/stone background texture
+      this.bgCanvas = this._buildBackgroundTexture();
+
+      this._bindEvents();
+      this._resize();
+      this.loadLevel(0, false);
+
+      this.lastFrame = performance.now();
+      requestAnimationFrame((ts) => this._loop(ts));
+    }
+
+    _buildBackgroundTexture() {
+      const c = document.createElement('canvas');
+      c.width = VW;
+      c.height = VH;
+      const g = c.getContext('2d');
+      const rng = mulberry32(4217);
+
+      // Rich wet basalt delta base gradient
+      const bgGrad = g.createLinearGradient(0, 0, VW, VH);
+      bgGrad.addColorStop(0, '#182124');
+      bgGrad.addColorStop(0.45, '#1d282b');
+      bgGrad.addColorStop(1, '#141c1e');
+      g.fillStyle = bgGrad;
+      g.fillRect(0, 0, VW, VH);
+
+      // Subtle warm glow near left ember furnaces
+      const leftGlow = g.createRadialGradient(90, 390, 20, 120, 390, 420);
+      leftGlow.addColorStop(0, 'rgba(255, 118, 36, 0.14)');
+      leftGlow.addColorStop(1, 'rgba(255, 118, 36, 0)');
+      g.fillStyle = leftGlow;
+      g.fillRect(0, 0, 560, VH);
+
+      // Subtle carved ashlar stone tiles
+      g.strokeStyle = 'rgba(255, 240, 210, 0.032)';
+      g.lineWidth = 1;
+      const tileH = 44;
+      for (let row = 0; row < Math.ceil(VH / tileH); row++) {
+        const y = row * tileH;
+        g.beginPath();
+        g.moveTo(0, y);
+        g.lineTo(VW, y);
+        g.stroke();
+        const offset = (row % 2) * 38;
+        for (let x = offset; x < VW; x += 76) {
+          g.beginPath();
+          g.moveTo(x, y);
+          g.lineTo(x, y + tileH);
+          g.stroke();
+          // Occasional faint weathered block shade
+          if (rng() < 0.25) {
+            g.fillStyle = rng() < 0.5 ? 'rgba(255,235,195,0.018)' : 'rgba(0,0,0,0.06)';
+            g.fillRect(x + 1, y + 1, 74, tileH - 2);
+          }
+        }
+      }
+
+      // Faint topographic delta contour rings (subtle atmospheric depth)
+      g.save();
+      g.strokeStyle = 'rgba(130, 158, 150, 0.045)';
+      g.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) {
+        g.beginPath();
+        const rx = 280 + i * 150;
+        const ry = 110 + i * 70;
+        g.ellipse(580, 390, rx, ry, -0.04, 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.restore();
+
+      // Subtle surface grit speckles
+      for (let i = 0; i < 2400; i++) {
+        const x = rng() * VW;
+        const y = rng() * VH;
+        const r = 0.6 + rng() * 1.4;
+        g.fillStyle = rng() < 0.5
+          ? `rgba(240, 224, 190, ${0.015 + rng() * 0.025})`
+          : `rgba(4, 8, 10, ${0.08 + rng() * 0.08})`;
+        g.fillRect(x, y, r, r);
+      }
+
+      // Eastern Auxiliary Bulkhead Masonry Wall (where doors sit)
+      const wallX = 1122;
+      const wallGrad = g.createLinearGradient(wallX, 0, VW, 0);
+      wallGrad.addColorStop(0, '#2e2b25');
+      wallGrad.addColorStop(0.16, '#3a342c');
+      wallGrad.addColorStop(0.5, '#2b2822');
+      wallGrad.addColorStop(1, '#1a1916');
+      g.fillStyle = wallGrad;
+      g.fillRect(wallX, 0, VW - wallX, VH);
+
+      // Wall shadow cast onto delta basin
+      const sh = g.createLinearGradient(wallX - 28, 0, wallX, 0);
+      sh.addColorStop(0, 'rgba(0,0,0,0)');
+      sh.addColorStop(1, 'rgba(0,0,0,0.45)');
+      g.fillStyle = sh;
+      g.fillRect(wallX - 28, 0, 28, VH);
+
+      // Brass trim line along eastern bulkhead
+      g.fillStyle = '#9e7a44';
+      g.fillRect(wallX, 0, 4, VH);
+      g.fillStyle = '#5c4423';
+      g.fillRect(wallX + 4, 0, 2, VH);
+
+      // Western Foundry Intake Wall
+      const westW = 78;
+      const westGrad = g.createLinearGradient(0, 0, westW, 0);
+      westGrad.addColorStop(0, '#181512');
+      westGrad.addColorStop(0.75, '#2c2620');
+      westGrad.addColorStop(1, '#3d332a');
+      g.fillStyle = westGrad;
+      g.fillRect(0, 0, westW, VH);
+      g.fillStyle = '#9e7a44';
+      g.fillRect(westW - 4, 0, 4, VH);
+
+      // Corner brass rivets along walls
+      g.fillStyle = '#c8a05d';
+      for (let y = 78; y < VH - 30; y += 54) {
+        g.beginPath();
+        g.arc(wallX + 12, y, 2.3, 0, Math.PI * 2);
+        g.arc(westW - 12, y, 2.3, 0, Math.PI * 2);
+        g.fill();
+      }
+
+      // Soft bottom stone parapet ledge
+      const botGrad = g.createLinearGradient(0, VH - 32, 0, VH);
+      botGrad.addColorStop(0, 'rgba(10,14,15,0)');
+      botGrad.addColorStop(1, 'rgba(8,11,12,0.72)');
+      g.fillStyle = botGrad;
+      g.fillRect(0, VH - 32, VW, 32);
+
+      return c;
+    }
+
+    _bindEvents() {
+      window.addEventListener('resize', () => this._resize());
+
+      this.canvas.addEventListener('mousemove', (e) => {
+        const pt = this._clientToVirtual(e.clientX, e.clientY);
+        this.mouseV.x = pt.x;
+        this.mouseV.y = pt.y;
+        this._updateHover();
+      });
+
+      this.canvas.addEventListener('mouseleave', () => {
+        this.hover = null;
+      });
+
+      this.canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        this.sound.unlock();
+        if (this.mode !== 'playing') return;
+        const pt = this._clientToVirtual(e.clientX, e.clientY);
+        this.mouseV.x = pt.x;
+        this.mouseV.y = pt.y;
+        this._handleClick(pt.x, pt.y);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          if (this.mode === 'playing' || this.mode === 'paused') {
+            e.preventDefault();
+            this.togglePause();
+          }
+        } else if (e.key === 'r' || e.key === 'R') {
+          if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'complete') {
+            this.startLevel(this.levelIndex);
+          }
+        } else if (e.key === 'm' || e.key === 'M') {
+          this.toggleMute();
+        } else if (e.key === '?') {
+          this.legendBar.classList.toggle('hidden');
+        } else if (e.key === 'Escape') {
+          this.legendBar.classList.add('hidden');
+          if (this.mode === 'playing') this.togglePause();
+          else if (this.mode === 'paused') this.togglePause();
+        }
+      });
+
+      // Title level select buttons
+      document.querySelectorAll('#titleLevelSelect .lvl-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          const idx = Number(btn.dataset.level);
+          document.querySelectorAll('#titleLevelSelect .lvl-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          this.loadLevel(idx, false);
+        });
+      });
+
+      document.getElementById('btnStart').addEventListener('click', () => {
+        this.sound.unlock();
+        this.startLevel(this.levelIndex);
+      });
+
+      document.getElementById('btnHelp').addEventListener('click', () => {
+        this.legendBar.classList.toggle('hidden');
+      });
+
+      document.getElementById('btnMute').addEventListener('click', () => {
+        this.sound.unlock();
+        this.toggleMute();
+      });
+
+      document.getElementById('btnRestart').addEventListener('click', () => {
+        this.sound.unlock();
+        this.startLevel(this.levelIndex);
+      });
+
+      document.getElementById('btnPause').addEventListener('click', () => {
+        this.sound.unlock();
+        this.togglePause();
+      });
+
+      document.getElementById('btnResume').addEventListener('click', () => this.togglePause());
+      document.getElementById('btnPauseRestart').addEventListener('click', () => this.startLevel(this.levelIndex));
+      document.getElementById('btnBackTitle').addEventListener('click', () => {
+        this.mode = 'title';
+        this.pauseOverlay.classList.add('hidden');
+        this.completeOverlay.classList.add('hidden');
+        this.hud.classList.add('hidden');
+        this.legendBar.classList.add('hidden');
+        this.titleOverlay.classList.remove('hidden');
+        this.loadLevel(this.levelIndex, false);
+      });
+
+      document.getElementById('btnNextLevel').addEventListener('click', () => {
+        this.sound.unlock();
+        if (this.levelIndex < window.HYDRA_LEVELS.length - 1) {
+          this.startLevel(this.levelIndex + 1);
+        } else {
+          this.startLevel(0);
+        }
+      });
+
+      document.getElementById('btnReplayLevel').addEventListener('click', () => {
+        this.sound.unlock();
+        this.startLevel(this.levelIndex);
+      });
+    }
+
+    _resize() {
+      const rect = this.canvas.parentElement.getBoundingClientRect();
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.canvas.width = Math.max(1, Math.floor(rect.width * this.dpr));
+      this.canvas.height = Math.max(1, Math.floor(rect.height * this.dpr));
+      const sx = rect.width / VW;
+      const sy = rect.height / VH;
+      this.scale = Math.min(sx, sy);
+      this.offsetX = (rect.width - VW * this.scale) * 0.5;
+      this.offsetY = (rect.height - VH * this.scale) * 0.5;
+    }
+
+    _clientToVirtual(cx, cy) {
+      const rect = this.canvas.getBoundingClientRect();
+      const x = (cx - rect.left - this.offsetX) / this.scale;
+      const y = (cy - rect.top - this.offsetY) / this.scale;
+      return { x, y };
+    }
+
+    toggleMute() {
+      const muted = this.sound.toggleMute();
+      document.getElementById('iconSoundOn').classList.toggle('hidden', muted);
+      document.getElementById('iconSoundOff').classList.toggle('hidden', !muted);
+      this.showToast(muted ? 'SOUND OFF' : 'SOUND ON');
+    }
+
+    togglePause() {
+      if (this.mode === 'playing') {
+        this.mode = 'paused';
+        this.pauseOverlay.classList.remove('hidden');
+        document.getElementById('iconPause').classList.add('hidden');
+        document.getElementById('iconPlay').classList.remove('hidden');
+      } else if (this.mode === 'paused') {
+        this.mode = 'playing';
+        this.pauseOverlay.classList.add('hidden');
+        document.getElementById('iconPause').classList.remove('hidden');
+        document.getElementById('iconPlay').classList.add('hidden');
+      }
+    }
+
+    showToast(msg, duration = 1.6) {
+      this.toastEl.textContent = msg;
+      this.toastEl.classList.remove('hidden');
+      this.toastTimer = duration;
+    }
+
+    loadLevel(index, startPlaying) {
+      this.levelIndex = clamp(index, 0, window.HYDRA_LEVELS.length - 1);
+      const def = window.HYDRA_LEVELS[this.levelIndex];
+      this.level = def;
+
+      // Clone nodes with runtime fields
+      this.nodes = def.nodes.map((n) => ({
+        ...n,
+        inEdges: [],
+        outEdges: [],
+        flow: n.type === 'source' ? n.flow : 0,
+        temp: n.type === 'source' ? n.temp : 0,
+        activeOut: n.activeOut ?? 0,
+        lockTimer: 0,
+        lockDuration: def.empLockDuration,
+        rejectShake: 0,
+        vaneAngle: 0,
+        targetVaneAngle: 0,
+        charge: 0,
+        rotorAngle: 0,
+        throttleTimer: 0,
+        throttleMax: 0,
+        throttleFactor: 1,
+        siltCoat: 0,
+        completed: false
+      }));
+
+      this.nodeMap = {};
+      for (const n of this.nodes) this.nodeMap[n.id] = n;
+
+      // Build edges with cached curved geometry
+      this.edges = def.edges.map((e, idx) => {
+        const a = this.nodeMap[e.from];
+        const b = this.nodeMap[e.to];
+        const geom = buildEdgeGeometry(a, b, e.curve || 0);
+        const edge = {
+          id: `e${idx}`,
+          from: e.from,
+          to: e.to,
+          outIndex: e.outIndex ?? null,
+          curve: e.curve || 0,
+          pts: geom.pts,
+          length: geom.length,
+          cx: geom.cx,
+          cy: geom.cy,
+          flow: 0,
+          temp: 0,
+          active: true,
+          silt: 0,
+          pulsePhase: idx * 0.7
+        };
+        a.outEdges.push(edge);
+        b.inEdges.push(edge);
+        return edge;
+      });
+
+      // Ensure switch outEdges ordered by outIndex (0 then 1)
+      for (const n of this.nodes) {
+        if (n.type === 'switch') {
+          n.outEdges.sort((a, b) => (a.outIndex ?? 0) - (b.outIndex ?? 0));
+          const ang = this._switchTargetAngle(n);
+          n.vaneAngle = ang;
+          n.targetVaneAngle = ang;
+        }
+      }
+
+      // Doors
+      this.doors = def.doors.map((d) => ({
+        ...d,
+        progress: 0,
+        open: false,
+        openAnim: 0
+      }));
+
+      // Floodgates
+      this.floodgates = def.floodgates.map((fg) => {
+        const cx = this.nodeMap[fg.crossingId];
+        return {
+          ...fg,
+          crossing: cx,
+          timer: fg.offset,
+          state: 'idle', // 'idle' | 'telegraph' | 'surge' | 'drain'
+          surgeProgress: 0,
+          warnPlayed: false,
+          ang: Math.atan2(fg.exitY - fg.gy, fg.exitX - fg.gx),
+          surgeLen: dist(fg.gx, fg.gy, fg.exitX, fg.exitY)
+        };
+      });
+
+      this.slicks = [];
+      this.particles = [];
+      this.waves = [];
+      this.elapsed = 0;
+      this.empTimer = def.empInterval;
+      this.empWarnPlayed = false;
+      this.lastUsedSwitchId = null;
+      this.dredgeCd = 0;
+      this.shake = 0;
+      this.empFlash = 0;
+      this.stats = { switches: 0, emps: 0, siltCleared: 0 };
+      this.pendingComplete = false;
+      this.completeDelay = 0;
+
+      // Engineer placed on gantry center
+      const gx = def.gantry.x + def.gantry.width * 0.5;
+      this.engineer.x = gx;
+      this.engineer.targetX = gx;
+      this.engineer.y = def.gantry.y;
+      this.engineer.actionTimer = 0;
+
+      // Pre-compute initial flow immediately so frame 1 looks gorgeous
+      this._solveFlow();
+      this._rebuildDoorPips();
+      this._syncHud();
+
+      if (startPlaying) {
+        this.mode = 'playing';
+        this.titleOverlay.classList.add('hidden');
+        this.pauseOverlay.classList.add('hidden');
+        this.completeOverlay.classList.add('hidden');
+        this.hud.classList.remove('hidden');
+        document.getElementById('iconPause').classList.remove('hidden');
+        document.getElementById('iconPlay').classList.add('hidden');
+        this.showToast(`SECTOR ${def.id}: ${def.name}`, 1.8);
+      }
+    }
+
+    startLevel(index) {
+      this.loadLevel(index, true);
+    }
+
+    _rebuildDoorPips() {
+      this.doorPipsEl.innerHTML = '';
+      for (const d of this.doors) {
+        const pip = document.createElement('div');
+        pip.className = 'door-pip';
+        pip.dataset.door = d.id;
+        const fill = document.createElement('div');
+        fill.className = 'door-pip-fill';
+        pip.appendChild(fill);
+        this.doorPipsEl.appendChild(pip);
+      }
+    }
+
+    _switchTargetAngle(node) {
+      const targetEdge = node.outEdges[node.activeOut];
+      if (!targetEdge) return 0;
+      const p = pointAlongEdge(targetEdge, 0.2);
+      return Math.atan2(p.y - node.y, p.x - node.x);
+    }
+
+    _updateHover() {
+      const { x, y } = this.mouseV;
+      if (this.mode !== 'playing') {
+        this.hover = null;
+        this.canvas.style.cursor = 'default';
+        return;
+      }
+
+      // Priority 1: Switches
+      for (const n of this.nodes) {
+        if (n.type === 'switch' && dist(x, y, n.x, n.y) <= 30) {
+          this.hover = { kind: 'switch', ref: n, x: n.x, y: n.y };
+          this.canvas.style.cursor = n.lockTimer > 0 ? 'not-allowed' : 'pointer';
+          return;
+        }
+      }
+
+      // Priority 2: Silt slicks
+      for (const s of this.slicks) {
+        if (dist(x, y, s.x, s.y) <= s.radius + 10) {
+          this.hover = { kind: 'slick', ref: s, x: s.x, y: s.y };
+          this.canvas.style.cursor = this.dredgeCd <= 0 ? 'crosshair' : 'wait';
+          return;
+        }
+      }
+
+      // Priority 3: Throttled thermopiles (click to steam-clean)
+      for (const n of this.nodes) {
+        if (n.type === 'pile' && !n.completed && n.throttleTimer > 0 && dist(x, y, n.x, n.y) <= 34) {
+          this.hover = { kind: 'pile', ref: n, x: n.x, y: n.y };
+          this.canvas.style.cursor = this.dredgeCd <= 0 ? 'crosshair' : 'wait';
+          return;
+        }
+      }
+
+      this.hover = null;
+      this.canvas.style.cursor = 'default';
+    }
+
+    _handleClick(x, y) {
+      // 1. Switch valve hit test
+      for (const n of this.nodes) {
+        if (n.type === 'switch' && dist(x, y, n.x, n.y) <= 31) {
+          if (n.lockTimer > 0) {
+            n.rejectShake = 0.28;
+            this.sound.playLocked();
+            this._spawnSparks(n.x, n.y, 7, '#5ce1ff');
+            this.showToast('VALVE EMP-LOCKED', 1.1);
+            return;
+          }
+          n.activeOut = n.activeOut === 0 ? 1 : 0;
+          n.targetVaneAngle = this._switchTargetAngle(n);
+          this.lastUsedSwitchId = n.id;
+          this.stats.switches++;
+          this.sound.playSwitch();
+          this._spawnSparks(n.x, n.y, 8, '#ffd27d');
+          this._commandEngineer(n.x, n.y, 'wrench');
+          return;
+        }
+      }
+
+      // 2. Silt slick dredge hit test
+      let hitSlick = null;
+      let bestDist = Infinity;
+      for (const s of this.slicks) {
+        const d = dist(x, y, s.x, s.y);
+        if (d <= s.radius + 14 && d < bestDist) {
+          bestDist = d;
+          hitSlick = s;
+        }
+      }
+      if (hitSlick) {
+        if (this.dredgeCd > 0) {
+          this.sound.playLocked();
+          return;
+        }
+        this._triggerDredge(hitSlick.x, hitSlick.y, hitSlick);
+        return;
+      }
+
+      // 3. Throttled thermopile scrub hit test
+      for (const n of this.nodes) {
+        if (n.type === 'pile' && !n.completed && n.throttleTimer > 0 && dist(x, y, n.x, n.y) <= 36) {
+          if (this.dredgeCd > 0) {
+            this.sound.playLocked();
+            return;
+          }
+          this._triggerDredge(n.x, n.y, null, n);
+          return;
+        }
+      }
+    }
+
+    _commandEngineer(tx, ty, kind) {
+      const g = this.level.gantry;
+      const clampedX = clamp(tx, g.x + 22, g.x + g.width - 22);
+      this.engineer.targetX = clampedX;
+      this.engineer.actionX = tx;
+      this.engineer.actionY = ty;
+      this.engineer.actionKind = kind;
+      this.engineer.actionTimer = 0.42;
+      if (Math.abs(clampedX - this.engineer.x) > 3) {
+        this.engineer.facing = clampedX >= this.engineer.x ? 1 : -1;
+      }
+    }
+
+    _triggerDredge(x, y, primarySlick = null, targetPile = null) {
+      this.dredgeCd = this.level.dredgeCooldown;
+      this.sound.playDredge();
+      this._commandEngineer(x, y, 'steam');
+      this.shake = Math.max(this.shake, 3.2);
+
+      this.waves.push({
+        x, y, r: 8, maxR: 78, life: 0.42, maxLife: 0.42, color: 'rgba(222, 240, 224, 0.75)', lineWidth: 4
+      });
+
+      // Steam puff particles
+      for (let i = 0; i < 16; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 45 + Math.random() * 90;
+        this.particles.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 16,
+          r: 4 + Math.random() * 6,
+          life: 0.45 + Math.random() * 0.28,
+          maxLife: 0.72,
+          color: '#e5efe6',
+          kind: 'steam'
+        });
+      }
+
+      // Reduce nearby slicks heavily
+      let clearedAny = false;
+      for (const s of this.slicks) {
+        const d = dist(x, y, s.x, s.y);
+        if (s === primarySlick || d <= 68) {
+          s.strength -= s === primarySlick ? 0.65 : 0.42;
+          s.hitFlash = 0.24;
+          clearedAny = true;
+        }
+      }
+
+      // Clean nearby throttled thermopiles
+      for (const n of this.nodes) {
+        if (n.type === 'pile' && n.throttleTimer > 0 && (n === targetPile || dist(x, y, n.x, n.y) <= 78)) {
+          n.throttleTimer = Math.max(0, n.throttleTimer - 2.6);
+          n.siltCoat = Math.max(0, n.siltCoat - 0.65);
+          clearedAny = true;
+        }
+      }
+
+      if (clearedAny) {
+        this.stats.siltCleared++;
+      }
+      this.slicks = this.slicks.filter((s) => s.strength > 0.08);
+    }
+
+    _spawnSparks(x, y, count, color) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 55 + Math.random() * 125;
+        this.particles.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp - 20,
+          r: 1.8 + Math.random() * 2.2,
+          life: 0.28 + Math.random() * 0.26,
+          maxLife: 0.54,
+          color,
+          kind: 'spark'
+        });
+      }
+    }
+
+    _spawnSiltSplash(x, y, dirAng, count) {
+      for (let i = 0; i < count; i++) {
+        const spread = (Math.random() - 0.5) * 1.4;
+        const a = dirAng + spread;
+        const sp = 45 + Math.random() * 135;
+        this.particles.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          r: 3 + Math.random() * 4.5,
+          life: 0.45 + Math.random() * 0.4,
+          maxLife: 0.85,
+          color: Math.random() < 0.5 ? '#6e754d' : '#969c6c',
+          kind: 'silt'
+        });
+      }
+    }
+
+    /* Deterministic left-to-right topological thermal hydraulic solver */
+    _solveFlow() {
+      // Reset non-source nodes & edges
+      for (const n of this.nodes) {
+        if (n.type !== 'source') {
+          n.flow = 0;
+          n.temp = 0;
+        }
+      }
+      for (const e of this.edges) {
+        e.flow = 0;
+        e.temp = 0;
+        e.silt = 0;
+        e.active = true;
+      }
+
+      // Apply silt slick thickness to edges
+      for (const s of this.slicks) {
+        if (s.edgeId) {
+          const e = this.edges.find((ed) => ed.id === s.edgeId);
+          if (e) e.silt = Math.max(e.silt, s.strength);
+        } else if (s.nodeId) {
+          const node = this.nodeMap[s.nodeId];
+          if (node) {
+            for (const e of node.outEdges) e.silt = Math.max(e.silt, s.strength * 0.92);
+            for (const e of node.inEdges) e.silt = Math.max(e.silt, s.strength * 0.48);
+          }
+        }
+      }
+
+      // Sort nodes by X so DAG converges in a single crisp pass
+      const ordered = [...this.nodes].sort((a, b) => a.x - b.x);
+      const kCool = this.level.coolingFactor;
+
+      for (const n of ordered) {
+        if (n.type !== 'source') {
+          let totalFlow = 0;
+          let weightedTemp = 0;
+          let activeInputs = 0;
+          for (const ie of n.inEdges) {
+            if (ie.flow > 0.01) {
+              totalFlow += ie.flow;
+              weightedTemp += ie.flow * ie.temp;
+              activeInputs++;
+            }
+          }
+          if (totalFlow > 0.01) {
+            // Recombining braided streams preserves & boosts ember heat slightly!
+            const mergeBoost = activeInputs >= 2 ? 1.14 : 1.0;
+            n.flow = Math.min(totalFlow, 1.55);
+            n.temp = clamp((weightedTemp / totalFlow) * mergeBoost, 0, 1.05);
+          } else {
+            n.flow = 0;
+            n.temp = 0;
+          }
+        }
+
+        // Propagate downstream
+        if (n.type === 'switch') {
+          n.outEdges.forEach((oe, idx) => {
+            oe.active = idx === n.activeOut;
+            if (oe.active && n.flow > 0.005) {
+              this._propagateEdge(oe, n.flow, n.temp, kCool);
+            }
+          });
+        } else if (n.type === 'split') {
+          const count = n.outEdges.length || 1;
+          const share = count === 2 ? 0.58 : 1 / count; // generous braided split efficiency
+          for (const oe of n.outEdges) {
+            oe.active = true;
+            if (n.flow > 0.005) {
+              this._propagateEdge(oe, n.flow * share, n.temp * 0.96, kCool);
+            }
+          }
+        } else if (n.type === 'crossing') {
+          const count = n.outEdges.length || 1;
+          const share = count === 2 ? 0.62 : 1 / count;
+          for (const oe of n.outEdges) {
+            oe.active = true;
+            if (n.flow > 0.005) {
+              this._propagateEdge(oe, n.flow * share, n.temp * 0.94, kCool);
+            }
+          }
+        } else if (n.type === 'source' || n.type === 'merge') {
+          const count = n.outEdges.length || 1;
+          for (const oe of n.outEdges) {
+            oe.active = true;
+            if (n.flow > 0.005) {
+              this._propagateEdge(oe, n.flow / count, n.temp, kCool);
+            }
+          }
+        }
+      }
+    }
+
+    _propagateEdge(edge, inFlow, inTemp, kCool) {
+      const lenFactor = Math.exp(-kCool * (edge.length / 1000));
+      const siltDamp = 1 - 0.58 * clamp(edge.silt, 0, 1);
+      edge.flow = inFlow * siltDamp;
+      edge.temp = clamp(inTemp * lenFactor * (1 - 0.42 * clamp(edge.silt, 0, 1)), 0, 1);
+    }
+
+    _fireEmp() {
+      const pylon = this.level.empPylon;
+      this.empTimer = this.level.empInterval;
+      this.empWarnPlayed = false;
+      this.empFlash = 0.55;
+      this.shake = Math.max(this.shake, 7.5);
+      this.stats.emps++;
+      this.sound.playEmpPulse();
+
+      this.waves.push({
+        x: pylon.x,
+        y: pylon.y,
+        r: 12,
+        maxR: 920,
+        life: 0.78,
+        maxLife: 0.78,
+        color: 'rgba(92, 225, 255, 0.85)',
+        lineWidth: 6
+      });
+
+      const target = this.lastUsedSwitchId ? this.nodeMap[this.lastUsedSwitchId] : null;
+      if (target && target.type === 'switch') {
+        target.lockTimer = this.level.empLockDuration;
+        target.lockDuration = this.level.empLockDuration;
+        this._spawnSparks(target.x, target.y, 18, '#7ceaff');
+        this.showToast('EMP LOCKED LAST VALVE', 1.6);
+      } else {
+        this._spawnSparks(pylon.x, pylon.y + 18, 12, '#7ceaff');
+        this.showToast('EMP DISCHARGED', 1.2);
+      }
+    }
+
+    _triggerFloodgateSurge(fg) {
+      const cx = fg.crossing;
+      this.sound.playFloodSurge();
+      this.shake = Math.max(this.shake, 5.5);
+      this._spawnSiltSplash(cx.x, cx.y, fg.ang, 22);
+
+      // Expanding murky wave showing surge throttling reach
+      this.waves.push({
+        x: cx.x,
+        y: cx.y,
+        r: 16,
+        maxR: fg.throttleRadius,
+        life: 0.68,
+        maxLife: 0.68,
+        color: 'rgba(148, 158, 102, 0.58)',
+        lineWidth: 3.5
+      });
+
+      // Throttle nearby thermopiles
+      let throttledCount = 0;
+      for (const n of this.nodes) {
+        if (n.type === 'pile' && !n.completed) {
+          const d = dist(cx.x, cx.y, n.x, n.y);
+          if (d <= fg.throttleRadius) {
+            n.throttleTimer = Math.max(n.throttleTimer, fg.throttleDuration);
+            n.throttleMax = Math.max(n.throttleMax, fg.throttleDuration);
+            n.throttleFactor = Math.min(n.throttleFactor, fg.throttleFactor);
+            n.siltCoat = 1.0;
+            throttledCount++;
+            this._spawnSiltSplash(n.x, n.y, Math.atan2(n.y - cx.y, n.x - cx.x), 8);
+          }
+        }
+      }
+
+      // Deposit slowly clearing/drifting silt slicks on the crossing and outgoing channels
+      this._addOrRefreshSlick({
+        x: cx.x,
+        y: cx.y,
+        baseX: cx.x,
+        baseY: cx.y,
+        radius: 38,
+        strength: 1.0,
+        duration: fg.siltDuration,
+        nodeId: cx.id,
+        edgeId: null,
+        driftPhase: Math.random() * Math.PI * 2,
+        driftX: Math.cos(fg.ang) * 9,
+        driftY: Math.sin(fg.ang) * 9
+      });
+
+      for (const oe of cx.outEdges) {
+        const pt = pointAlongEdge(oe, 0.38);
+        this._addOrRefreshSlick({
+          x: pt.x,
+          y: pt.y,
+          baseX: pt.x,
+          baseY: pt.y,
+          radius: 28,
+          strength: 0.88,
+          duration: fg.siltDuration * 0.92,
+          nodeId: null,
+          edgeId: oe.id,
+          driftPhase: Math.random() * Math.PI * 2,
+          driftX: Math.cos(pt.ang) * 7,
+          driftY: Math.sin(pt.ang) * 7
+        });
+      }
+
+      if (throttledCount > 0) {
+        this.showToast('SILT SURGE · PILES THROTTLED', 1.6);
+      }
+    }
+
+    _addOrRefreshSlick(cfg) {
+      const existing = this.slicks.find(
+        (s) => (cfg.nodeId && s.nodeId === cfg.nodeId) || (cfg.edgeId && s.edgeId === cfg.edgeId)
+      );
+      if (existing) {
+        existing.strength = Math.max(existing.strength, cfg.strength);
+        existing.duration = Math.max(existing.duration, cfg.duration);
+        existing.hitFlash = 0.2;
+      } else {
+        this.slicks.push({
+          ...cfg,
+          hitFlash: 0,
+          seed: Math.floor(Math.random() * 9999)
+        });
+      }
+    }
+
+    _update(dt) {
+      this.time += dt;
+
+      // Ambient particles even on title screen
+      if (Math.random() < dt * 14) {
+        const src = this.nodes.find((n) => n.type === 'source' && Math.random() < 0.7) || this.nodes[0];
+        if (src && src.type === 'source') {
+          this.particles.push({
+            x: src.x + (Math.random() - 0.5) * 26,
+            y: src.y + (Math.random() - 0.5) * 26,
+            vx: 25 + Math.random() * 35,
+            vy: -18 - Math.random() * 30,
+            r: 1.4 + Math.random() * 2,
+            life: 0.7 + Math.random() * 0.5,
+            maxLife: 1.2,
+            color: Math.random() < 0.5 ? '#ffd480' : '#ff7b29',
+            kind: 'ember'
+          });
+        }
+      }
+
+      // Smooth vane interpolation
+      for (const n of this.nodes) {
+        if (n.type === 'switch') {
+          let diff = n.targetVaneAngle - n.vaneAngle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          n.vaneAngle += diff * Math.min(1, dt * 16);
+          if (n.rejectShake > 0) n.rejectShake = Math.max(0, n.rejectShake - dt);
+        }
+        if (n.type === 'pile') {
+          const power = n.flow * n.temp * (n.throttleTimer > 0 ? n.throttleFactor : 1);
+          n.rotorAngle += (n.completed ? 4.2 : 0.6 + power * 7.5) * dt;
+        }
+      }
+
+      // Engineer motion
+      const exDiff = this.engineer.targetX - this.engineer.x;
+      if (Math.abs(exDiff) > 2) {
+        const step = Math.sign(exDiff) * Math.min(Math.abs(exDiff), 260 * dt);
+        this.engineer.x += step;
+        this.engineer.walkPhase += dt * 13;
+      }
+      if (this.engineer.actionTimer > 0) {
+        this.engineer.actionTimer = Math.max(0, this.engineer.actionTimer - dt);
+      }
+
+      // Screen shake & EMP flash decay
+      this.shake = Math.max(0, this.shake - dt * 18);
+      this.empFlash = Math.max(0, this.empFlash - dt * 1.6);
+
+      // Toast decay
+      if (this.toastTimer > 0) {
+        this.toastTimer -= dt;
+        if (this.toastTimer <= 0) this.toastEl.classList.add('hidden');
+      }
+
+      // Update waves & particles
+      for (const w of this.waves) {
+        w.life -= dt;
+        const p = 1 - Math.max(0, w.life / w.maxLife);
+        w.r = lerp(12, w.maxR, 1 - Math.pow(1 - p, 2.6));
+      }
+      this.waves = this.waves.filter((w) => w.life > 0);
+
+      for (const p of this.particles) {
+        p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.kind === 'steam') {
+          p.r += dt * 11;
+          p.vx *= 0.94;
+          p.vy *= 0.94;
+        } else if (p.kind === 'silt') {
+          p.vx *= 0.92;
+          p.vy *= 0.92;
+        } else if (p.kind === 'spark') {
+          p.vy += 120 * dt;
+        }
+      }
+      this.particles = this.particles.filter((p) => p.life > 0);
+
+      // Always keep title screen alive visually, no timers/charges advancing
+      if (this.mode !== 'playing') {
+        if (this.mode === 'title') {
+          this._solveFlow();
+        }
+        return;
+      }
+
+      if (this.pendingComplete) {
+        this.completeDelay -= dt;
+        for (const d of this.doors) {
+          d.openAnim = Math.min(1, d.openAnim + dt * 2.2);
+        }
+        if (this.completeDelay <= 0) {
+          this._showCompleteOverlay();
+        }
+        return;
+      }
+
+      // Active gameplay simulation
+      this.elapsed += dt;
+      if (this.dredgeCd > 0) this.dredgeCd = Math.max(0, this.dredgeCd - dt);
+
+      // Switch EMP lock timers
+      for (const n of this.nodes) {
+        if (n.type === 'switch' && n.lockTimer > 0) {
+          n.lockTimer = Math.max(0, n.lockTimer - dt);
+        }
+      }
+
+      // EMP countdown
+      this.empTimer -= dt;
+      if (this.empTimer <= 1.6 && !this.empWarnPlayed) {
+        this.empWarnPlayed = true;
+        this.sound.playEmpCharge();
+      }
+      if (this.empTimer <= 0) {
+        this._fireEmp();
+      }
+
+      // Floodgate lock cycles
+      for (const fg of this.floodgates) {
+        fg.timer -= dt;
+        if (fg.state === 'idle' && fg.timer <= 2.2) {
+          fg.state = 'telegraph';
+          if (!fg.warnPlayed) {
+            fg.warnPlayed = true;
+            this.sound.playFloodWarning();
+          }
+        }
+        if (fg.state === 'telegraph' && fg.timer <= 0) {
+          fg.state = 'surge';
+          fg.surgeProgress = 0;
+          this._triggerFloodgateSurge(fg);
+        }
+        if (fg.state === 'surge') {
+          fg.surgeProgress += dt / 0.85;
+          if (fg.surgeProgress >= 1) {
+            fg.state = 'drain';
+            fg.surgeProgress = 0;
+          }
+        } else if (fg.state === 'drain') {
+          fg.surgeProgress += dt / 0.5;
+          if (fg.surgeProgress >= 1) {
+            fg.state = 'idle';
+            fg.timer = fg.interval;
+            fg.warnPlayed = false;
+          }
+        }
+      }
+
+      // Update silt slick drift & slow natural clearing (+ accelerated hot-ember erosion)
+      for (const s of this.slicks) {
+        if (s.hitFlash > 0) s.hitFlash = Math.max(0, s.hitFlash - dt);
+        let heatErosion = 0;
+        if (s.edgeId) {
+          const e = this.edges.find((ed) => ed.id === s.edgeId);
+          if (e) heatErosion = e.flow * e.temp * 0.045;
+        } else if (s.nodeId) {
+          const node = this.nodeMap[s.nodeId];
+          if (node) heatErosion = node.flow * node.temp * 0.035;
+        }
+        const decay = 1 / (s.duration || 12);
+        s.strength -= (decay + heatErosion) * dt;
+        s.driftPhase += dt * 1.15;
+        s.x = s.baseX + Math.sin(s.driftPhase) * s.driftX;
+        s.y = s.baseY + Math.cos(s.driftPhase * 0.9) * s.driftY;
+      }
+      this.slicks = this.slicks.filter((s) => s.strength > 0.04);
+
+      // Recompute thermal flow after silt/switch updates
+      this._solveFlow();
+
+      // Update thermopile charges & auxiliary doors
+      let allDoorsOpen = true;
+      for (const n of this.nodes) {
+        if (n.type !== 'pile') continue;
+        if (n.throttleTimer > 0) {
+          n.throttleTimer = Math.max(0, n.throttleTimer - dt);
+          n.siltCoat = clamp(n.throttleTimer / (n.throttleMax || 3.5), 0, 1);
+          if (n.throttleTimer === 0) {
+            n.throttleFactor = 1;
+            n.siltCoat = 0;
+          }
+        }
+        if (n.completed) {
+          n.charge = n.capacity;
+          continue;
+        }
+
+        const eff = n.throttleTimer > 0 ? n.throttleFactor : 1.0;
+        const heatPower = n.flow * n.temp * eff;
+        if (heatPower > 0.05) {
+          n.charge += this.level.chargeRate * heatPower * dt;
+          if (Math.random() < dt * heatPower * 8) {
+            this._spawnSparks(n.x, n.y, 1, n.throttleTimer > 0 ? '#a8b074' : '#ffcf6e');
+          }
+        } else {
+          n.charge -= this.level.decayRate * dt;
+        }
+        n.charge = clamp(n.charge, 0, n.capacity);
+      }
+
+      for (const d of this.doors) {
+        if (d.open) {
+          d.openAnim = Math.min(1, d.openAnim + dt * 2.1);
+          continue;
+        }
+        let sum = 0;
+        for (const pid of d.piles) {
+          sum += this.nodeMap[pid].charge / this.nodeMap[pid].capacity;
+        }
+        d.progress = sum / d.piles.length;
+        if (d.progress >= 0.999) {
+          d.progress = 1;
+          d.open = true;
+          this.sound.playDoorOpen();
+          this.shake = Math.max(this.shake, 5.2);
+          for (const pid of d.piles) {
+            const p = this.nodeMap[pid];
+            p.completed = true;
+            p.charge = p.capacity;
+            p.throttleTimer = 0;
+            p.siltCoat = 0;
+            this._spawnSparks(p.x, p.y, 18, '#8cf5a8');
+          }
+          // Celebratory door steam burst
+          for (let i = 0; i < 18; i++) {
+            this.particles.push({
+              x: 1142,
+              y: d.y + (Math.random() - 0.5) * 44,
+              vx: -35 - Math.random() * 90,
+              vy: (Math.random() - 0.5) * 60,
+              r: 5 + Math.random() * 6,
+              life: 0.55 + Math.random() * 0.3,
+              maxLife: 0.85,
+              color: '#dcf7e2',
+              kind: 'steam'
+            });
+          }
+          this.showToast(`${d.label} LATCHED OPEN`, 1.8);
+        } else {
+          allDoorsOpen = false;
+        }
+      }
+
+      if (allDoorsOpen && !this.pendingComplete) {
+        this.pendingComplete = true;
+        this.completeDelay = 1.15;
+        const isFinal = this.levelIndex === window.HYDRA_LEVELS.length - 1;
+        this.sound.playLevelComplete(isFinal);
+      }
+
+      this._updateHover();
+      this._syncHud();
+    }
+
+    _syncHud() {
+      this.hudLevelNum.textContent = `${this.levelIndex + 1}/${window.HYDRA_LEVELS.length}`;
+      this.hudLevelName.textContent = this.level.name;
+      this.hudClock.textContent = formatClock(this.elapsed);
+
+      const empPct = clamp((1 - this.empTimer / this.level.empInterval) * 100, 0, 100);
+      this.empFill.style.width = `${empPct}%`;
+      this.empTimerEl.textContent = `${Math.max(0, this.empTimer).toFixed(1)}s`;
+      this.empWidget.classList.toggle('warn', this.empTimer <= 2.4);
+
+      const cooling = this.dredgeCd > 0.01;
+      this.dredgeBadge.classList.toggle('cooling', cooling);
+      this.dredgeLabel.textContent = cooling ? `${this.dredgeCd.toFixed(1)}s` : 'DREDGE';
+
+      for (const d of this.doors) {
+        const pip = this.doorPipsEl.querySelector(`[data-door="${d.id}"]`);
+        if (!pip) continue;
+        pip.classList.toggle('open', d.open);
+        const fill = pip.querySelector('.door-pip-fill');
+        fill.style.width = `${Math.round(d.progress * 100)}%`;
+      }
+    }
+
+    _showCompleteOverlay() {
+      this.mode = 'complete';
+      const isFinal = this.levelIndex === window.HYDRA_LEVELS.length - 1;
+      const par = this.level.parTime;
+      const ratio = this.elapsed / par;
+      const rank = ratio <= 0.85 ? 'S' : ratio <= 1.12 ? 'A' : ratio <= 1.45 ? 'B' : 'C';
+
+      document.getElementById('completeEyebrow').textContent = isFinal
+        ? 'ALL 4 SECTORS POWERED'
+        : `SECTOR ${this.level.id} ONLINE`;
+      document.getElementById('completeTitle').textContent = isFinal
+        ? 'HYDRA FACILITY LIVE'
+        : `${this.level.name} OPEN`;
+      document.getElementById('completeRank').textContent = rank;
+      document.getElementById('statTime').textContent = formatClock(this.elapsed);
+      document.getElementById('statSwitches').textContent = String(this.stats.switches);
+      document.getElementById('statEmps').textContent = String(this.stats.emps);
+      document.getElementById('statSilt').textContent = String(this.stats.siltCleared);
+      document.getElementById('btnNextLevel').textContent = isFinal ? 'PLAY AGAIN' : 'NEXT SECTOR';
+
+      this.completeOverlay.classList.remove('hidden');
+    }
+
+    /* ─────────────────── RENDERING ─────────────────── */
+    _render() {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.scale(this.dpr, this.dpr);
+
+      const cw = this.canvas.width / this.dpr;
+      const ch = this.canvas.height / this.dpr;
+      ctx.fillStyle = '#0e1416';
+      ctx.fillRect(0, 0, cw, ch);
+
+      // Apply aspect-fit transform + subtle camera shake
+      const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 1.4 : 0;
+      const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 1.4 : 0;
+      ctx.translate(this.offsetX + sx, this.offsetY + sy);
+      ctx.scale(this.scale, this.scale);
+
+      // 1. Cached basalt stone & bulkhead walls
+      ctx.drawImage(this.bgCanvas, 0, 0);
+
+      // 2. Floodgate culvert beds & drain grates (underneath aqueduct edges)
+      this._drawFloodgateCulverts(ctx);
+
+      // 3. Insulated power cables from thermopiles → auxiliary doors
+      this._drawPowerConduits(ctx);
+
+      // 4. Braided aqueduct stone trenches & flowing cooling ember heat
+      this._drawAqueducts(ctx);
+
+      // 5. Floodgate housings & active surging silt waves
+      this._drawFloodgatesAndSurges(ctx);
+
+      // 6. Slowly clearing drifting silt slicks
+      this._drawSiltSlicks(ctx);
+
+      // 7. Nodes (sources, merges, splits, crossings, switches, thermopiles)
+      this._drawNodes(ctx);
+
+      // 8. Eastern auxiliary bulkhead doors
+      this._drawDoors(ctx);
+
+      // 9. Maintenance gantry catwalk & live Engineer sprite
+      this._drawGantryAndEngineer(ctx);
+
+      // 10. Overhead EMP Pulse Pylon & telegraph tether arc
+      this._drawEmpPylon(ctx);
+
+      // 11. Expanding rings & particles
+      this._drawEffects(ctx);
+
+      // 12. Subtle cyan EMP flash overlay
+      if (this.empFlash > 0.01) {
+        ctx.fillStyle = `rgba(92, 225, 255, ${this.empFlash * 0.22})`;
+        ctx.fillRect(0, 0, VW, VH);
+      }
+
+      ctx.restore();
+    }
+
+    _drawPowerConduits(ctx) {
+      for (const d of this.doors) {
+        for (const pid of d.piles) {
+          const p = this.nodeMap[pid];
+          const x1 = p.x + 24;
+          const y1 = p.y;
+          const x2 = 1126;
+          const y2 = d.y;
+          const midX = (x1 + x2) * 0.5;
+
+          ctx.save();
+          ctx.lineCap = 'round';
+          // Outer dark casing
+          ctx.strokeStyle = '#191d1c';
+          ctx.lineWidth = 11;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.bezierCurveTo(midX, y1, midX, y2, x2, y2);
+          ctx.stroke();
+
+          // Copper conduit jacket
+          ctx.strokeStyle = d.open ? '#4fa86c' : '#6c583b';
+          ctx.lineWidth = 6.5;
+          ctx.stroke();
+
+          // Live charge glow pulse along cable
+          const ratio = p.charge / p.capacity;
+          if (ratio > 0.03) {
+            ctx.strokeStyle = d.open ? '#8cf5a8' : tempColor(0.55 + ratio * 0.45, 0.9);
+            ctx.lineWidth = 3.2;
+            ctx.setLineDash([12, 10]);
+            ctx.lineDashOffset = -this.time * (d.open ? 90 : 35 + ratio * 65);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.restore();
+        }
+      }
+    }
+
+    _drawFloodgateCulverts(ctx) {
+      for (const fg of this.floodgates) {
+        const cx = fg.crossing;
+        ctx.save();
+        // Culvert channel from gate across crossing to drain grate
+        ctx.lineCap = 'butt';
+        ctx.strokeStyle = 'rgba(8, 12, 12, 0.65)';
+        ctx.lineWidth = 38;
+        ctx.beginPath();
+        ctx.moveTo(fg.gx, fg.gy);
+        ctx.lineTo(fg.exitX, fg.exitY);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#252d26';
+        ctx.lineWidth = 30;
+        ctx.stroke();
+
+        // Dark recessed drain floor
+        ctx.strokeStyle = '#141a16';
+        ctx.lineWidth = 22;
+        ctx.stroke();
+
+        // Drain grate at exit end
+        ctx.translate(fg.exitX, fg.exitY);
+        ctx.rotate(fg.ang);
+        ctx.fillStyle = '#272c27';
+        ctx.strokeStyle = '#626752';
+        ctx.lineWidth = 2;
+        ctx.fillRect(-10, -17, 18, 34);
+        ctx.strokeRect(-10, -17, 18, 34);
+        ctx.strokeStyle = '#101411';
+        ctx.lineWidth = 2;
+        for (let gy = -12; gy <= 12; gy += 6) {
+          ctx.beginPath();
+          ctx.moveTo(-8, gy);
+          ctx.lineTo(6, gy);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Telegraph chevrons pointing across crossing
+        if (fg.state === 'telegraph') {
+          const pulse = 0.55 + 0.45 * Math.sin(this.time * 18);
+          ctx.save();
+          ctx.translate(fg.gx, fg.gy);
+          ctx.rotate(fg.ang);
+          ctx.strokeStyle = `rgba(216, 224, 130, ${pulse})`;
+          ctx.lineWidth = 3;
+          const offset = (this.time * 120) % 28;
+          for (let s = offset + 18; s < fg.surgeLen - 16; s += 28) {
+            ctx.beginPath();
+            ctx.moveTo(s - 6, -9);
+            ctx.lineTo(s + 4, 0);
+            ctx.lineTo(s - 6, 9);
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          // Subtle ring showing throttle radius
+          ctx.save();
+          ctx.strokeStyle = `rgba(176, 186, 108, ${0.14 + pulse * 0.16})`;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([8, 10]);
+          ctx.beginPath();
+          ctx.arc(cx.x, cx.y, fg.throttleRadius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    _drawAqueducts(ctx) {
+      // Pass 1: stone outer trench walls (so all intersections fuse cleanly!)
+      for (const e of this.edges) {
+        const a = this.nodeMap[e.from];
+        const b = this.nodeMap[e.to];
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(e.cx, e.cy, b.x, b.y);
+        // Drop shadow
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.52)';
+        ctx.lineWidth = 34;
+        ctx.stroke();
+        // Masonry brass-limestone rim
+        ctx.strokeStyle = '#6f5b43';
+        ctx.lineWidth = 27;
+        ctx.stroke();
+        // Inner bevel lip
+        ctx.strokeStyle = '#997d56';
+        ctx.lineWidth = 23;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Pass 2: dark wet channel bed
+      for (const e of this.edges) {
+        const a = this.nodeMap[e.from];
+        const b = this.nodeMap[e.to];
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(e.cx, e.cy, b.x, b.y);
+        ctx.strokeStyle = '#151e22';
+        ctx.lineWidth = 17.5;
+        ctx.stroke();
+
+        // Inactive branch subtle dashed guide so routing reads cleanly
+        if (!e.active) {
+          ctx.strokeStyle = 'rgba(130, 146, 148, 0.16)';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([7, 9]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+
+      // Pass 3: glowing cooling ember liquid stream!
+      for (const e of this.edges) {
+        if (e.flow <= 0.015) continue;
+        const a = this.nodeMap[e.from];
+        const b = this.nodeMap[e.to];
+        const startTemp = clamp(a.temp, 0, 1);
+        const endTemp = clamp(e.temp, 0, 1);
+        const width = clamp(6 + e.flow * 10.5, 5.5, 16);
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        const grad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+        grad.addColorStop(0, tempColor(startTemp, 0.96));
+        grad.addColorStop(1, tempColor(endTemp, 0.95));
+
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.quadraticCurveTo(e.cx, e.cy, b.x, b.y);
+
+        // Soft molten bloom
+        ctx.strokeStyle = tempColor((startTemp + endTemp) * 0.5, 0.25);
+        ctx.lineWidth = width + 9;
+        ctx.stroke();
+
+        // Main fluid ribbon
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = width;
+        ctx.stroke();
+
+        // Hot incandescent core stripe (cooling along edge)
+        const coreGrad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+        coreGrad.addColorStop(0, tempCoreColor(startTemp, 0.85));
+        coreGrad.addColorStop(1, tempCoreColor(endTemp, 0.65));
+        ctx.strokeStyle = coreGrad;
+        ctx.lineWidth = Math.max(2.2, width * 0.38);
+        ctx.stroke();
+
+        // Flowing ember pulse beads moving along the curve
+        const speed = 78 + e.flow * 115;
+        const spacing = 54;
+        const count = Math.max(2, Math.floor(e.length / spacing));
+        for (let i = 0; i < count; i++) {
+          const frac = ((this.time * speed / e.length) + i / count + e.pulsePhase) % 1;
+          const pt = pointAlongEdge(e, frac);
+          const localT = lerp(startTemp, endTemp, frac);
+          ctx.fillStyle = tempCoreColor(localT, 0.86);
+          ctx.beginPath();
+          ctx.ellipse(pt.x, pt.y, 4.5 + e.flow * 2.5, 2.3 + e.flow * 1.1, pt.ang, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    _drawFloodgatesAndSurges(ctx) {
+      for (const fg of this.floodgates) {
+        const pressure = fg.state === 'idle'
+          ? clamp(1 - fg.timer / fg.interval, 0, 1)
+          : 1;
+        const rattle = fg.state === 'telegraph' ? (Math.random() - 0.5) * 3 : 0;
+
+        // Active surging silt torrent across crossing
+        if (fg.state === 'surge' || fg.state === 'drain') {
+          const headFrac = fg.state === 'surge' ? clamp(fg.surgeProgress * 1.35, 0, 1) : 1;
+          const tailFrac = fg.state === 'drain' ? clamp(fg.surgeProgress, 0, 1) : 0;
+          const x1 = lerp(fg.gx, fg.exitX, tailFrac);
+          const y1 = lerp(fg.gy, fg.exitY, tailFrac);
+          const x2 = lerp(fg.gx, fg.exitX, headFrac);
+          const y2 = lerp(fg.gy, fg.exitY, headFrac);
+
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = 'rgba(84, 92, 58, 0.92)';
+          ctx.lineWidth = 30;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(156, 162, 108, 0.72)';
+          ctx.lineWidth = 14;
+          ctx.setLineDash([14, 10]);
+          ctx.lineDashOffset = -this.time * 240;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Frothy leading wave crest
+          if (fg.state === 'surge') {
+            ctx.fillStyle = 'rgba(202, 206, 152, 0.85)';
+            ctx.beginPath();
+            ctx.arc(x2, y2, 15, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        // Gate housing block
+        ctx.save();
+        ctx.translate(fg.gx + rattle, fg.gy);
+        ctx.rotate(fg.ang);
+
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.fillRect(-16, -24, 30, 50);
+
+        ctx.fillStyle = '#363d34';
+        ctx.strokeStyle = fg.state === 'telegraph' ? '#e6ef8b' : '#858a66';
+        ctx.lineWidth = fg.state === 'telegraph' ? 2.6 : 1.8;
+        ctx.fillRect(-15, -23, 28, 46);
+        ctx.strokeRect(-15, -23, 28, 46);
+
+        // Rising olive-ochre silt pressure meter inside gate
+        const barH = 36 * pressure;
+        ctx.fillStyle = '#181c16';
+        ctx.fillRect(-9, -18, 9, 36);
+        ctx.fillStyle = fg.state === 'telegraph' ? '#d9e07a' : '#7f8c56';
+        ctx.fillRect(-9, 18 - barH, 9, barH);
+
+        // Iron slatted bars
+        ctx.strokeStyle = '#20261e';
+        ctx.lineWidth = 2;
+        for (let sy = -14; sy <= 14; sy += 7) {
+          ctx.beginPath();
+          ctx.moveTo(2, sy);
+          ctx.lineTo(12, sy);
+          ctx.stroke();
+        }
+
+        // Directional notch chevron
+        ctx.fillStyle = fg.state === 'telegraph' ? '#eef59a' : '#b2b886';
+        ctx.beginPath();
+        ctx.moveTo(15, -7);
+        ctx.lineTo(22, 0);
+        ctx.lineTo(15, 7);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    _drawSiltSlicks(ctx) {
+      for (const s of this.slicks) {
+        const alpha = clamp(0.28 + s.strength * 0.65, 0, 0.94);
+        const isHover = this.hover && this.hover.kind === 'slick' && this.hover.ref === s;
+        ctx.save();
+        ctx.translate(s.x, s.y);
+
+        // Organic undulating silt blob
+        const r = s.radius * (0.72 + s.strength * 0.34);
+        ctx.fillStyle = `rgba(74, 82, 52, ${alpha})`;
+        ctx.beginPath();
+        const lobes = 9;
+        for (let i = 0; i <= lobes; i++) {
+          const a = (i / lobes) * Math.PI * 2;
+          const wob = 1 + 0.14 * Math.sin(a * 3 + s.driftPhase + s.seed);
+          const px = Math.cos(a) * r * wob;
+          const py = Math.sin(a) * r * wob * 0.88;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Lighter inner sediment contour
+        ctx.fillStyle = `rgba(128, 134, 84, ${alpha * 0.65})`;
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.14, -r * 0.1, r * 0.56, r * 0.42, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Hit flash when steam-dredged
+        if (s.hitFlash > 0) {
+          ctx.strokeStyle = `rgba(235, 250, 235, ${s.hitFlash * 4})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        }
+
+        // Hover dredge reticle + micro hint
+        if (isHover) {
+          ctx.strokeStyle = this.dredgeCd <= 0 ? '#e3f79e' : 'rgba(200,210,160,0.45)';
+          ctx.lineWidth = 2.2;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 6, this.time * 2, this.time * 2 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          if (this.dredgeCd <= 0) {
+            ctx.fillStyle = 'rgba(14, 20, 16, 0.9)';
+            ctx.beginPath();
+            ctx.roundRect(-29, -r - 24, 58, 15, 4);
+            ctx.fill();
+            ctx.fillStyle = '#e7f5a3';
+            ctx.font = '800 9px "Segoe UI", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('DREDGE', 0, -r - 16.5);
+          }
+        }
+
+        // Subtle clearing progress arc around silt
+        ctx.strokeStyle = `rgba(196, 206, 138, ${alpha * 0.55})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.72, -Math.PI / 2, -Math.PI / 2 + s.strength * Math.PI * 2);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+
+    _drawNodes(ctx) {
+      for (const n of this.nodes) {
+        if (n.type === 'source') this._drawSourceNode(ctx, n);
+        else if (n.type === 'split' || n.type === 'merge') this._drawJunctionNode(ctx, n);
+        else if (n.type === 'crossing') this._drawCrossingNode(ctx, n);
+        else if (n.type === 'switch') this._drawSwitchNode(ctx, n);
+        else if (n.type === 'pile') this._drawPileNode(ctx, n);
+      }
+    }
+
+    _drawSourceNode(ctx, n) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.5);
+      ctx.save();
+      ctx.translate(n.x, n.y);
+
+      // Ambient furnace glow
+      const g = ctx.createRadialGradient(0, 0, 8, 0, 0, 56 + pulse * 8);
+      g.addColorStop(0, 'rgba(255, 190, 92, 0.55)');
+      g.addColorStop(0.5, 'rgba(255, 110, 30, 0.2)');
+      g.addColorStop(1, 'rgba(255, 100, 20, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 62, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Masonry intake basin
+      ctx.fillStyle = '#3b3024';
+      ctx.strokeStyle = '#c29656';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 31, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Molten pool
+      const pool = ctx.createRadialGradient(-4, -4, 3, 0, 0, 24);
+      pool.addColorStop(0, '#fff7d4');
+      pool.addColorStop(0.45, '#ff9d2e');
+      pool.addColorStop(1, '#a93415');
+      ctx.fillStyle = pool;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rippling convection ring
+      ctx.strokeStyle = `rgba(255, 248, 210, ${0.45 + pulse * 0.35})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9 + ((this.time * 18) % 12), 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Tiny crisp label beneath
+      ctx.fillStyle = 'rgba(243, 234, 216, 0.8)';
+      ctx.font = '700 10px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(n.label, 0, 46);
+      ctx.restore();
+    }
+
+    _drawJunctionNode(ctx, n) {
+      ctx.save();
+      ctx.translate(n.x, n.y);
+      ctx.fillStyle = '#5c4a36';
+      ctx.strokeStyle = '#b49260';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, n.type === 'merge' ? 16 : 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = n.flow > 0.03 ? tempColor(n.temp, 0.95) : '#182124';
+      ctx.beginPath();
+      ctx.arc(0, 0, n.type === 'merge' ? 10 : 8.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (n.type === 'merge' && n.inEdges.filter((e) => e.flow > 0.05).length >= 2) {
+        // Golden recombination ring
+        ctx.strokeStyle = '#ffe59c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawCrossingNode(ctx, n) {
+      ctx.save();
+      ctx.translate(n.x, n.y);
+
+      // Stone diamond basin
+      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      ctx.moveTo(0, -31);
+      ctx.lineTo(31, 3);
+      ctx.lineTo(0, 35);
+      ctx.lineTo(-31, 3);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#483e32';
+      ctx.strokeStyle = '#b8945e';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(0, -30);
+      ctx.lineTo(30, 0);
+      ctx.lineTo(0, 30);
+      ctx.lineTo(-30, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner swirling diamond pool
+      ctx.fillStyle = n.flow > 0.03 ? tempColor(n.temp, 0.9) : '#192226';
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.lineTo(20, 0);
+      ctx.lineTo(0, 20);
+      ctx.lineTo(-20, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      if (n.flow > 0.05) {
+        ctx.strokeStyle = tempCoreColor(n.temp, 0.7);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 8, this.time * 4, this.time * 4 + Math.PI * 1.4);
+        ctx.stroke();
+      }
+
+      // Corner brass bollards
+      ctx.fillStyle = '#d3ac68';
+      for (const [bx, by] of [[0, -25], [25, 0], [0, 25], [-25, 0]]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawSwitchNode(ctx, n) {
+      const isHover = this.hover && this.hover.kind === 'switch' && this.hover.ref === n;
+      const isLocked = n.lockTimer > 0;
+      const isEmpTarget = this.lastUsedSwitchId === n.id && !isLocked && this.mode === 'playing';
+      const shakeX = n.rejectShake > 0 ? Math.sin(this.time * 65) * 4.5 * (n.rejectShake / 0.28) : 0;
+
+      ctx.save();
+      ctx.translate(n.x + shakeX, n.y);
+
+      // EMP Target Bracket ("NEXT LOCK" indicator)
+      if (isEmpTarget) {
+        const warn = this.empTimer <= 2.4;
+        ctx.save();
+        ctx.strokeStyle = warn ? '#7df2ff' : 'rgba(92, 225, 255, 0.58)';
+        ctx.lineWidth = warn ? 2.6 : 1.8;
+        ctx.rotate(this.time * (warn ? 1.8 : 0.45));
+        for (let i = 0; i < 4; i++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath();
+          ctx.arc(0, 0, 35, -0.35, 0.35);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Hover ring
+      if (isHover && !isLocked) {
+        ctx.strokeStyle = '#ffe59c';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 31, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Base shadow & brass valve housing
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      ctx.beginPath();
+      ctx.arc(2, 4, 25, 0, Math.PI * 2);
+      ctx.fill();
+
+      const rimGrad = ctx.createRadialGradient(-6, -6, 3, 0, 0, 26);
+      rimGrad.addColorStop(0, isLocked ? '#8cb8cc' : '#e6be75');
+      rimGrad.addColorStop(0.7, isLocked ? '#3c5a6c' : '#966d34');
+      rimGrad.addColorStop(1, isLocked ? '#1c2b36' : '#4a3418');
+      ctx.fillStyle = rimGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner dark sluice chamber
+      ctx.fillStyle = isLocked ? '#12222c' : '#1b2427';
+      ctx.beginPath();
+      ctx.arc(0, 0, 18.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ember glow inside active chamber
+      if (n.flow > 0.03 && !isLocked) {
+        ctx.fillStyle = tempColor(n.temp, 0.42);
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Directional brass diverter vane arrow
+      ctx.save();
+      ctx.rotate(n.vaneAngle);
+      ctx.fillStyle = isLocked ? '#6098b5' : (n.flow > 0.03 ? '#fff0c2' : '#f0c678');
+      ctx.strokeStyle = '#30220f';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-11, -5.5);
+      ctx.lineTo(3, -5.5);
+      ctx.lineTo(3, -10.5);
+      ctx.lineTo(16.5, 0);
+      ctx.lineTo(3, 10.5);
+      ctx.lineTo(3, 5.5);
+      ctx.lineTo(-11, 5.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Locked magnetic clamp X + countdown ring
+      if (isLocked) {
+        const frac = clamp(n.lockTimer / (n.lockDuration || 6), 0, 1);
+        ctx.strokeStyle = 'rgba(92, 225, 255, 0.25)';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 29, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#5ce1ff';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 29, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+        ctx.stroke();
+
+        // Diagonal electric clamp bars
+        ctx.strokeStyle = 'rgba(124, 240, 255, 0.9)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-14, -14);
+        ctx.lineTo(14, 14);
+        ctx.moveTo(14, -14);
+        ctx.lineTo(-14, 14);
+        ctx.stroke();
+
+        // Tiny lock timer number
+        ctx.fillStyle = '#0e1920';
+        ctx.beginPath();
+        ctx.roundRect(-15, 19, 30, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = '#8ef0ff';
+        ctx.font = '800 10px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${n.lockTimer.toFixed(1)}`, 0, 26.5);
+      }
+
+      ctx.restore();
+    }
+
+    _drawPileNode(ctx, n) {
+      const ratio = n.charge / n.capacity;
+      const isThrottled = n.throttleTimer > 0 && !n.completed;
+      const isHover = this.hover && this.hover.kind === 'pile' && this.hover.ref === n;
+
+      ctx.save();
+      ctx.translate(n.x, n.y);
+
+      // Ambient glow when charging or complete
+      if (n.completed || n.flow > 0.05) {
+        const g = ctx.createRadialGradient(0, 0, 14, 0, 0, 48);
+        if (n.completed) {
+          g.addColorStop(0, 'rgba(123, 226, 151, 0.48)');
+          g.addColorStop(1, 'rgba(123, 226, 151, 0)');
+        } else {
+          g.addColorStop(0, tempColor(n.temp, 0.35));
+          g.addColorStop(1, tempColor(n.temp, 0));
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, 48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Heatsink copper outer fins
+      ctx.fillStyle = '#473c2e';
+      ctx.strokeStyle = n.completed ? '#7be297' : (isThrottled ? '#9aa365' : '#b89158');
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const px = Math.cos(a) * 32;
+        const py = Math.sin(a) * 32;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Charge gauge track
+      ctx.strokeStyle = 'rgba(12, 16, 18, 0.85)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(0, 0, 23, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Active charge arc
+      if (ratio > 0.005) {
+        ctx.strokeStyle = n.completed ? '#7be297' : (isThrottled ? '#b4bd6f' : tempColor(0.5 + ratio * 0.5, 1));
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 23, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Rotating thermal turbine core
+      ctx.save();
+      ctx.rotate(n.rotorAngle);
+      ctx.fillStyle = '#1d2426';
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = n.completed ? '#a2ffc0' : (n.flow > 0.04 ? tempCoreColor(n.temp, 0.9) : '#7c6a4f');
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(12.5, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Silt coating overlay when throttled
+      if (isThrottled) {
+        ctx.fillStyle = `rgba(98, 108, 66, ${0.42 * n.siltCoat + 0.12})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (isHover) {
+          ctx.strokeStyle = '#e7f5a3';
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.arc(0, 0, 38, this.time * 2, this.time * 2 + Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      // Crisp % pill badge
+      ctx.fillStyle = 'rgba(13, 18, 20, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(-21, 24, 42, 16, 5);
+      ctx.fill();
+      ctx.fillStyle = n.completed ? '#8cf5a8' : (isThrottled ? '#d4de92' : '#ffe39c');
+      ctx.font = '800 10px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(n.completed ? 'LOCK' : (isThrottled ? 'SILT!' : `${Math.round(ratio * 100)}%`), 0, 32);
+
+      ctx.restore();
+    }
+
+    _drawDoors(ctx) {
+      for (const d of this.doors) {
+        const x = 1138;
+        const y = d.y;
+        const h = 92;
+        const w = 112;
+        const slide = d.openAnim * 28;
+
+        ctx.save();
+        // Door recessed alcove glow
+        ctx.fillStyle = d.open ? '#173828' : '#121515';
+        ctx.fillRect(x, y - h / 2, w, h);
+
+        if (d.open) {
+          const glow = ctx.createLinearGradient(x, y, x + w, y);
+          glow.addColorStop(0, 'rgba(123, 226, 151, 0.52)');
+          glow.addColorStop(1, 'rgba(255, 225, 145, 0.3)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(x + 2, y - h / 2 + 4, w - 4, h - 8);
+        }
+
+        // Upper & lower sliding blast leaves
+        const leafH = h * 0.5 - 2;
+        ctx.fillStyle = '#474036';
+        ctx.strokeStyle = d.open ? '#7be297' : '#b88f52';
+        ctx.lineWidth = 2;
+
+        // Top leaf
+        ctx.fillRect(x + 6, y - h / 2 - slide, w - 12, leafH);
+        ctx.strokeRect(x + 6, y - h / 2 - slide, w - 12, leafH);
+        // Bottom leaf
+        ctx.fillRect(x + 6, y + 2 + slide, w - 12, leafH);
+        ctx.strokeRect(x + 6, y + 2 + slide, w - 12, leafH);
+
+        // Progress chevron bars inside door frame
+        if (!d.open) {
+          const barW = (w - 28) * d.progress;
+          ctx.fillStyle = '#1b1d1b';
+          ctx.fillRect(x + 14, y - 7, w - 28, 14);
+          ctx.fillStyle = d.progress > 0.7 ? '#ffe08a' : '#ef8d32';
+          ctx.fillRect(x + 14, y - 7, barW, 14);
+        } else {
+          ctx.fillStyle = '#a8ffbf';
+          ctx.font = '900 13px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('OPEN', x + w * 0.5, y);
+        }
+
+        // Door frame border
+        ctx.strokeStyle = d.open ? '#7be297' : '#a98249';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x, y - h / 2, w, h);
+
+        // Door label
+        ctx.fillStyle = 'rgba(243, 234, 216, 0.85)';
+        ctx.font = '800 9.5px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(d.label, x + w * 0.5, y + h / 2 + 13);
+        ctx.restore();
+      }
+    }
+
+    _drawGantryAndEngineer(ctx) {
+      const g = this.level.gantry;
+      ctx.save();
+
+      // Subtle drop shadow around gantry
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillRect(g.x, g.y - 3, g.width, 16);
+      ctx.fillStyle = '#333b3d';
+      ctx.strokeStyle = '#9c7d50';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(g.x, g.y - 8, g.width, 13);
+      ctx.strokeRect(g.x, g.y - 8, g.width, 13);
+
+      // Subtle catwalk grating lines
+      ctx.strokeStyle = 'rgba(220, 195, 145, 0.18)';
+      ctx.lineWidth = 1;
+      for (let gx = g.x + 12; gx < g.x + g.width; gx += 12) {
+        ctx.beginPath();
+        ctx.moveTo(gx, g.y - 8);
+        ctx.lineTo(gx, g.y + 4);
+        ctx.stroke();
+      }
+
+      // Also draw a small subtle brass rail along the catwalk back edge
+      ctx.strokeStyle = 'rgba(201, 157, 89, 0.32)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(g.x, g.y - 16);
+      ctx.lineTo(g.x + g.width, g.y - 16);
+      ctx.stroke();
+      for (let rx = g.x; rx <= g.x + g.width; rx += 64) {
+        ctx.beginPath();
+        ctx.moveTo(rx, g.y - 16);
+        ctx.lineTo(rx, g.y - 8);
+        ctx.stroke();
+      }
+
+      // Live Engineer tool beam when flipping a switch or dredging silt
+      const eng = this.engineer;
+      if (eng.actionTimer > 0) {
+        const a = eng.actionTimer / 0.42;
+        ctx.save();
+        ctx.strokeStyle = eng.actionKind === 'steam'
+          ? `rgba(224, 245, 226, ${a * 0.5})`
+          : `rgba(255, 214, 122, ${a * 0.45})`;
+        ctx.lineWidth = eng.actionKind === 'steam' ? 4 : 2.2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(eng.x, eng.y - 12);
+        ctx.lineTo(eng.actionX, eng.actionY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Engineer stands on top edge of foreground catwalk (slightly taller for readability)
+      const bob = Math.abs(eng.targetX - eng.x) > 2 ? Math.sin(eng.walkPhase) * 2.4 : Math.sin(this.time * 3) * 0.7;
+      ctx.translate(eng.x, eng.y - 15 + bob);
+      ctx.scale(1.12, 1.12);
+
+      // Copper coat body
+      ctx.fillStyle = '#bd6c33';
+      ctx.strokeStyle = '#332012';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(-6.5, -3, 13, 13, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Brass hardhat
+      ctx.fillStyle = '#f2c86b';
+      ctx.beginPath();
+      ctx.arc(0, -8, 6.2, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(-7.5, -9, 15, 2.2);
+
+      // Warm headlamp dot
+      ctx.fillStyle = '#fff9d6';
+      ctx.beginPath();
+      ctx.arc(eng.facing * 4.5, -10.5, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    _drawEmpPylon(ctx) {
+      const p = this.level.empPylon;
+      const warn = this.empTimer <= 2.4 && this.mode === 'playing';
+      const charge = clamp(1 - this.empTimer / this.level.empInterval, 0, 1);
+
+      // Electric telegraph arc from pylon to lastUsedSwitchId
+      if (warn && this.lastUsedSwitchId) {
+        const target = this.nodeMap[this.lastUsedSwitchId];
+        if (target && target.lockTimer <= 0) {
+          ctx.save();
+          ctx.strokeStyle = `rgba(116, 238, 255, ${0.48 + 0.45 * Math.sin(this.time * 32)})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          const steps = 8;
+          for (let i = 1; i < steps; i++) {
+            const t = i / steps;
+            const jx = (Math.random() - 0.5) * 18;
+            const jy = (Math.random() - 0.5) * 14;
+            ctx.lineTo(lerp(p.x, target.x, t) + jx, lerp(p.y, target.y, t) + jy);
+          }
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Pylon dome
+      ctx.save();
+      ctx.translate(p.x, p.y);
+
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, warn ? 46 : 30);
+      glow.addColorStop(0, warn ? 'rgba(130, 244, 255, 0.72)' : 'rgba(92, 225, 255, 0.25)');
+      glow.addColorStop(1, 'rgba(92, 225, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 46, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#1b2b34';
+      ctx.strokeStyle = warn ? '#96f4ff' : '#4a859e';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Charge arc
+      ctx.strokeStyle = warn ? '#ffffff' : '#5ce1ff';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + charge * Math.PI * 2);
+      ctx.stroke();
+
+      // Lightning glyph inside pylon
+      ctx.fillStyle = warn ? '#ffffff' : '#7ae9ff';
+      ctx.beginPath();
+      ctx.moveTo(2, -9);
+      ctx.lineTo(-5, 1);
+      ctx.lineTo(0, 1);
+      ctx.lineTo(-2, 9);
+      ctx.lineTo(6, -1);
+      ctx.lineTo(1, -1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tiny EMP pylon label
+      ctx.fillStyle = warn ? '#a8f6ff' : 'rgba(146, 224, 240, 0.78)';
+      ctx.font = '800 8.5px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('EMP', 0, 32);
+
+      ctx.restore();
+    }
+
+    _drawEffects(ctx) {
+      for (const w of this.waves) {
+        const a = clamp(w.life / w.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = w.color;
+        ctx.lineWidth = w.lineWidth * (0.4 + 0.6 * a);
+        ctx.beginPath();
+        ctx.arc(w.x, w.y, w.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const p of this.particles) {
+        const a = clamp(p.life / p.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = p.kind === 'steam' ? a * 0.45 : a;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    _loop(ts) {
+      const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastFrame) / 1000));
+      this.lastFrame = ts;
+      this._update(dt);
+      this._render();
+      requestAnimationFrame((next) => this._loop(next));
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    window.hydraGame = new HydraGame();
+  });
+})();
