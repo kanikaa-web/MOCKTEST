@@ -196,6 +196,8 @@
       this.doors = [];
       this.floodgates = [];
       this.slicks = [];
+      this.thermalPickup = null;
+      this.thermalPickupSpawnTimer = 6;
       this.particles = [];
       this.waves = []; // EMP / surge / dredge expanding rings
       this.hover = null; // { kind, ref, x, y }
@@ -755,6 +757,8 @@
       });
 
       this.slicks = [];
+      this.thermalPickup = null;
+      this.thermalPickupSpawnTimer = 6;
       this.particles = [];
       this.waves = [];
       this.elapsed = 0;
@@ -1169,6 +1173,58 @@
           color,
           kind: 'spark'
         });
+      }
+    }
+
+    _spawnThermalPickup() {
+      const gantry = this.level.gantry;
+      const minX = gantry.x + 32;
+      const maxX = gantry.x + gantry.width - 32;
+      let x = (minX + maxX) * 0.5;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        x = minX + Math.random() * (maxX - minX);
+        if (dist(x, gantry.y, this.engineer.x, this.engineer.y) >= 112) break;
+      }
+      this.thermalPickup = {
+        x,
+        y: gantry.y - 3,
+        life: 15,
+        phase: Math.random() * Math.PI * 2
+      };
+    }
+
+    _updateThermalPickup(dt) {
+      if (!this.thermalPickup) {
+        this.thermalPickupSpawnTimer -= dt;
+        if (this.thermalPickupSpawnTimer <= 0) this._spawnThermalPickup();
+        return;
+      }
+
+      const pickup = this.thermalPickup;
+      pickup.life -= dt;
+      pickup.phase += dt * 3.2;
+      if (dist(this.engineer.x, this.engineer.y, pickup.x, pickup.y) <= 38) {
+        for (const source of this.nodes) {
+          if (source.type === 'source') source.temp = clamp(source.temp + 0.22, 0, 1);
+        }
+        this.integrity = clamp(this.integrity + 10, 0, 100);
+        this._spawnSparks(pickup.x, pickup.y, 20, '#6de5db');
+        this.waves.push({
+          x: pickup.x,
+          y: pickup.y,
+          r: 12,
+          maxR: 86,
+          life: 0.62,
+          maxLife: 0.62,
+          color: '#8cf5e8',
+          lineWidth: 3
+        });
+        this.thermalPickup = null;
+        this.thermalPickupSpawnTimer = 8;
+        this.showToast('SURGE CORE · ALL EMBERS +22% · INTEGRITY +10%', 2.2);
+      } else if (pickup.life <= 0) {
+        this.thermalPickup = null;
+        this.thermalPickupSpawnTimer = 8;
       }
     }
 
@@ -1658,6 +1714,7 @@
         source.temp = Math.max(0, source.temp - 0.0045 * dt);
         if (source.temp <= 0.001) source.temp = 0;
       }
+      this._updateThermalPickup(dt);
       if (sourceNodes.length && sourceNodes.every((source) => source.temp <= 0.001)) {
         this._showThermalBlackout();
         return;
@@ -3138,6 +3195,68 @@
       ctx.restore();
     }
 
+    _drawThermalPickup(ctx) {
+      const pickup = this.thermalPickup;
+      if (!pickup) return;
+
+      const pulse = 0.5 + 0.5 * Math.sin(pickup.phase * 2);
+      const fade = pickup.life < 2 ? 0.45 + pulse * 0.55 : 1;
+      const bob = Math.sin(pickup.phase) * 2;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(pickup.x, pickup.y - 8 + bob);
+
+      const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 28 + pulse * 5);
+      glow.addColorStop(0, 'rgba(147, 255, 233, 0.62)');
+      glow.addColorStop(1, 'rgba(84, 224, 211, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(127, 245, 225, ${0.5 + pulse * 0.45})`;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 15 + pulse * 2, this.time * 0.8, this.time * 0.8 + Math.PI * 1.6);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.rotate(pickup.phase * 0.35);
+      ctx.fillStyle = '#245750';
+      ctx.strokeStyle = '#a8fff0';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.lineTo(8, -3);
+      ctx.lineTo(5, 9);
+      ctx.lineTo(0, 12);
+      ctx.lineTo(-5, 9);
+      ctx.lineTo(-8, -3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#bffff0';
+      ctx.beginPath();
+      ctx.moveTo(0, -7);
+      ctx.lineTo(4, -2);
+      ctx.lineTo(2, 6);
+      ctx.lineTo(0, 8);
+      ctx.lineTo(-2, 6);
+      ctx.lineTo(-4, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = '#bffff0';
+      ctx.font = '800 7px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SURGE CORE', pickup.x, pickup.y - 31 + bob);
+      ctx.restore();
+    }
+
     _drawGantryAndEngineer(ctx) {
       const g = this.level.gantry;
       ctx.save();
@@ -3174,6 +3293,8 @@
         ctx.lineTo(rx, g.y - 8);
         ctx.stroke();
       }
+
+      this._drawThermalPickup(ctx);
 
       // Live Engineer tool beam when flipping a switch or dredging silt
       const eng = this.engineer;
