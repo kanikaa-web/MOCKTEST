@@ -774,6 +774,37 @@ html, body {
   color: #ffc2b3;
 }
 
+.status-log {
+  display: grid;
+  gap: 2px;
+  max-height: 52px;
+  overflow-y: auto;
+  color: var(--text-dim);
+  font-size: 8px;
+  line-height: 1.25;
+  scrollbar-color: var(--brass) transparent;
+  scrollbar-width: thin;
+}
+
+.status-log-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.status-log-row time {
+  flex: 0 0 auto;
+  color: var(--aqua);
+  font-variant-numeric: tabular-nums;
+}
+
+.status-log-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ─── Guide Drawer inside canvas frame ─── */
 .guide-drawer {
   position: absolute;
@@ -1258,6 +1289,10 @@ button:focus-visible {
   .panel {
     min-width: 190px;
     padding: 8px;
+  }
+
+  .status-log {
+    max-height: 38px;
   }
 
   .title-card,

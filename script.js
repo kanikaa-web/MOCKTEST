@@ -183,6 +183,8 @@
       this.guideRecommendationText = document.getElementById('guideRecommendationText');
       this.recommendedAction = null;
       this.toastEl = document.getElementById('toast');
+      this.telStatusEl = document.getElementById('telStatus');
+      this.statusLogEl = document.getElementById('statusLog');
 
       this.titleOverlay = document.getElementById('titleOverlay');
       this.pauseOverlay = document.getElementById('pauseOverlay');
@@ -207,6 +209,7 @@
       this.thermalPickup = null;
       this.thermalPickupSpawnTimer = 6;
       this.particles = [];
+      this.popups = [];
       this.waves = []; // EMP / surge / dredge expanding rings
       this.hover = null; // { kind, ref, x, y }
       this.mouseV = { x: VW / 2, y: VH / 2 };
@@ -476,7 +479,11 @@
             this.startLevel(this.levelIndex);
           }
         } else if (e.key === 'm' || e.key === 'M') {
-          this.toggleMute();
+          if (!e.repeat) {
+            e.preventDefault();
+            this.sound.unlock();
+            this.toggleMute();
+          }
         } else if (e.key === 'g' || e.key === 'G') {
           if (!e.repeat) {
             e.preventDefault();
@@ -649,7 +656,10 @@
     toggleMute() {
       const muted = this.sound.toggleMute();
       document.getElementById('muteLabel').textContent = muted ? 'UNMUTE' : 'MUTE';
-      document.getElementById('btnMute').setAttribute('aria-pressed', String(muted));
+      const muteButton = document.getElementById('btnMute');
+      muteButton.setAttribute('aria-pressed', String(muted));
+      muteButton.setAttribute('aria-label', muted ? 'Unmute audio' : 'Mute audio');
+      muteButton.title = muted ? 'Unmute audio (M)' : 'Mute audio (M)';
       this.showToast(muted ? 'SOUND OFF' : 'SOUND ON');
     }
 
@@ -674,6 +684,22 @@
       this.toastEl.textContent = msg;
       this.toastEl.classList.remove('hidden');
       this.toastTimer = duration;
+      this._recordStatus(msg);
+    }
+
+    _recordStatus(message) {
+      const row = document.createElement('div');
+      row.className = 'status-log-row';
+      const time = document.createElement('time');
+      time.textContent = formatClock(this.elapsed);
+      const text = document.createElement('span');
+      text.textContent = message;
+      row.append(time, text);
+      this.statusLogEl.append(row);
+      while (this.statusLogEl.children.length > 5) {
+        this.statusLogEl.removeChild(this.statusLogEl.firstElementChild);
+      }
+      this.statusLogEl.scrollTop = this.statusLogEl.scrollHeight;
     }
 
     loadLevel(index, startPlaying) {
@@ -777,8 +803,10 @@
       this.thermalPickup = null;
       this.thermalPickupSpawnTimer = 6;
       this.particles = [];
+      this.popups = [];
       this.waves = [];
       this.elapsed = 0;
+      this.statusLogEl.textContent = '';
       this.empTimer = def.empInterval;
       this.empWarnPlayed = false;
       this.empNoticeTimer = 0;
@@ -1004,6 +1032,7 @@
         node.rejectShake = 0.28;
         this.sound.playLocked();
         this._spawnSparks(node.x, node.y, 7, '#5ce1ff');
+        this._spawnPopup('EMP LOCKED', node.x, node.y - 22, '#7ceaff');
         this.showToast('VALVE EMP-LOCKED', 1.1);
         return false;
       }
@@ -1013,7 +1042,9 @@
       this.stats.switches++;
       this.sound.playSwitch();
       this._spawnSparks(node.x, node.y, 8, '#ffd27d');
+      this._spawnPopup(`VALVE ${node.id.toUpperCase()}`, node.x, node.y - 22, '#ffd27d');
       this._commandEngineer(node.x, node.y, 'wrench');
+      this.showToast(`${node.id.toUpperCase()} ROUTED`, 1.1);
       if (this.levelIndex === 0 && this.tutorialStep === 0) this._setTutorialStep(1);
       return true;
     }
@@ -1049,6 +1080,7 @@
       this.engineer.actionKind = 'wrench';
       this.engineer.actionTimer = 0.55;
       this._spawnSparks(source.x, source.y, 10, '#ffb35b');
+      this._spawnPopup(`+${Math.round(gained * 100)}% HEAT`, source.x, source.y - 24, '#ffb35b');
       this.sound.playSwitch();
       this.showToast(`${label} · +${Math.round(gained * 100)}%`, 1.25);
       return true;
@@ -1177,8 +1209,14 @@
 
       if (clearedAny) {
         this.stats.siltCleared++;
+        this._spawnPopup('SILT CLEARED', x, y - 18, '#d7e8d8');
+        this.showToast('AQUEDUCT DREDGED', 1.1);
       }
       this.slicks = this.slicks.filter((s) => s.strength > 0.08);
+    }
+
+    _spawnPopup(text, x, y, color) {
+      this.popups.push({ text, x, y, color, life: 1.05, maxLife: 1.05 });
     }
 
     _spawnSparks(x, y, count, color) {
@@ -1231,6 +1269,7 @@
         }
         this.integrity = clamp(this.integrity + 10, 0, 100);
         this._spawnSparks(pickup.x, pickup.y, 20, '#6de5db');
+        this._spawnPopup('CORE +22% · REPAIR +10%', pickup.x, pickup.y - 24, '#8cf5e8');
         this.waves.push({
           x: pickup.x,
           y: pickup.y,
@@ -1425,6 +1464,7 @@
         this.empNoticeTimer = 1.8;
         this.empNoticeTarget = target.id;
         this._spawnSparks(target.x, target.y, 18, '#7ceaff');
+        this._spawnPopup('EMP LOCKED', target.x, target.y - 24, '#7ceaff');
         this.waves.push({
           x: target.x,
           y: target.y,
@@ -1440,6 +1480,7 @@
         this.empNoticeTimer = 1.8;
         this.empNoticeTarget = null;
         this._spawnSparks(pylon.x, pylon.y + 18, 12, '#7ceaff');
+        this._spawnPopup('EMP DISCHARGE', pylon.x, pylon.y - 12, '#7ceaff');
         this.showToast('EMP DISCHARGED', 1.2);
       }
     }
@@ -1451,6 +1492,7 @@
       this.integrity = Math.max(0, this.integrity - (fg.integrityDamage || 8));
       this.damageFlash = 0.42;
       this._spawnSiltSplash(cx.x, cx.y, fg.ang, 22);
+      this._spawnPopup(`SURGE · -${fg.integrityDamage || 8}%`, cx.x, cx.y - 30, '#ffc477');
       this._knockEngineerBack(fg);
 
       // Expanding murky wave showing surge throttling reach
@@ -1705,6 +1747,11 @@
         }
       }
       this.particles = this.particles.filter((p) => p.life > 0);
+      for (const popup of this.popups) {
+        popup.life -= dt;
+        popup.y -= 24 * dt;
+      }
+      this.popups = this.popups.filter((popup) => popup.life > 0);
 
       // Always keep title screen alive visually, no timers/charges advancing
       if (this.mode !== 'playing') {
@@ -1755,6 +1802,8 @@
       if (this.empTimer <= 1.6 && !this.empWarnPlayed) {
         this.empWarnPlayed = true;
         this.sound.playEmpCharge();
+        this._spawnPopup('EMP IMMINENT', this.level.empPylon.x, this.level.empPylon.y - 30, '#7ceaff');
+        this.showToast('EMP WARNING · LAST VALVE AT RISK', 1.4);
       }
       if (this.empTimer <= 0) {
         this._fireEmp();
@@ -1768,6 +1817,8 @@
           if (!fg.warnPlayed) {
             fg.warnPlayed = true;
             this.sound.playFloodWarning();
+            this._spawnPopup('FLOODGATE WARNING', fg.crossing.x, fg.crossing.y - 28, '#ffc477');
+            this.showToast('FLOODGATE WARNING · CLEAR THE CROSSING', 1.5);
           }
         }
         if (
@@ -1864,6 +1915,7 @@
           d.progress = 1;
           d.open = true;
           this.sound.playDoorOpen();
+          this._spawnPopup(`${d.label} OPEN`, d.x, d.y - 30, '#8cf5e8');
           this.shake = Math.max(this.shake, 5.2);
           for (const pid of d.piles) {
             const p = this.nodeMap[pid];
@@ -1968,8 +2020,32 @@
       document.getElementById('telSurge').textContent =
         `${this.synergyHubs} / +${Math.round(this.synergyBonus * 100)}%`;
       document.getElementById('telValves').textContent = String(this.stats.switches);
-      document.getElementById('telStatus').textContent =
-        `SILT ${this.slicks.length} · ${sources.filter((source) => source.temp > 0).length} EMBERS LIVE`;
+      const liveEmbers = sources.filter((source) => source.temp > 0).length;
+      const activeSurge = this.floodgates.find((gate) => gate.state === 'surge');
+      const warnedGate = this.floodgates.find((gate) => gate.state === 'telegraph');
+      let liveStatus = `SILT ${this.slicks.length} · ${liveEmbers}/${sources.length} EMBERS`;
+      let statusAlert = false;
+      if (this.mode === 'playing' && activeSurge) {
+        liveStatus = 'FLOODGATE SURGE · MOVE CLEAR';
+        statusAlert = true;
+      } else if (this.mode === 'playing' && warnedGate) {
+        liveStatus = 'FLOODGATE WARNING · MOVE CLEAR';
+        statusAlert = true;
+      } else if (this.mode === 'playing' && this.empTimer <= 2.4) {
+        liveStatus = 'EMP IMMINENT · LAST VALVE AT RISK';
+        statusAlert = true;
+      } else if (this.mode === 'playing' && lockedSwitch) {
+        liveStatus = `${lockedSwitch.id.toUpperCase()} EMP-LOCKED`;
+        statusAlert = true;
+      } else if (this.mode === 'playing' && integrityPct <= 60) {
+        liveStatus = `INTEGRITY LOW · ${integrityPct}%`;
+        statusAlert = true;
+      } else if (this.mode === 'playing' && liveEmbers <= 1) {
+        liveStatus = 'THERMAL BLACKOUT RISK · STOKE AN EMBER';
+        statusAlert = true;
+      }
+      this.telStatusEl.textContent = liveStatus;
+      this.telStatusEl.classList.toggle('alert', statusAlert);
 
       const doorProgress = this.doors.length
         ? this.doors.reduce((sum, door) => sum + door.progress, 0) / this.doors.length

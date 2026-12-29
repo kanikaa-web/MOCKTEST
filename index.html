@@ -29,7 +29,7 @@
         <button id="btnGuide" class="ctrl-btn" type="button" title="Toggle guide (G)" aria-expanded="false" aria-controls="guideDrawer">
           <span>GUIDE</span>
         </button>
-        <button id="btnMute" class="ctrl-btn" type="button" aria-pressed="false">
+        <button id="btnMute" class="ctrl-btn" type="button" title="Mute audio (M)" aria-label="Mute audio" aria-pressed="false">
           <span id="muteLabel">MUTE</span>
         </button>
         <button id="btnRestart" class="ctrl-btn accent" type="button">
@@ -268,6 +268,7 @@
             <div class="kv"><span class="k">SWITCHES</span><span id="telValves" class="v">0</span></div>
           </div>
           <div id="telStatus" class="tel-status">NOMINAL · DELTA STABLE</div>
+          <div id="statusLog" class="status-log" role="log" aria-label="Recent station messages" aria-live="polite" aria-relevant="additions"></div>
         </div>
       </aside>
     </main>
