@@ -197,6 +197,7 @@
       this.thermalWastePct = 0;
       this.synergyHubs = 0;
       this.synergyBonus = 0;
+      this.thermalBlackout = false;
       this.toastTimer = 0;
       this.completeDelay = 0;
       this.pendingComplete = false;
@@ -402,15 +403,24 @@
         const pt = this._clientToVirtual(e.clientX, e.clientY);
         this.mouseV.x = pt.x;
         this.mouseV.y = pt.y;
-        this._handleClick(pt.x, pt.y);
+        const ember = this._findEmberAt(pt.x, pt.y);
+        if (ember) this._stokeEmber(ember, 0.28, 'REMOTE STOKE');
+        else this._handleClick(pt.x, pt.y);
       });
 
       window.addEventListener('keydown', (e) => {
         if (e.code === 'Space') {
-          if (this.mode === 'playing' || this.mode === 'paused') {
+          if (this.mode === 'playing' && !e.repeat && this._stokeNearbyEmber()) {
+            e.preventDefault();
+          } else if (this.mode === 'playing' || this.mode === 'paused') {
+            if (this.mode === 'playing' && e.repeat) return;
             e.preventDefault();
             this.togglePause();
           }
+        } else if ((e.key === 'e' || e.key === 'E') && this.mode === 'playing') {
+          if (!e.repeat) this._stokeNearbyEmber();
+        } else if ((e.key === 'f' || e.key === 'F') && this.mode === 'playing') {
+          if (!e.repeat) this._stokeColdestEmber();
         } else if (e.key === 'r' || e.key === 'R') {
           if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'complete') {
             this.startLevel(this.levelIndex);
@@ -493,7 +503,9 @@
 
       document.getElementById('btnNextLevel').addEventListener('click', () => {
         this.sound.unlock();
-        if (this.levelIndex < window.HYDRA_LEVELS.length - 1) {
+        if (this.thermalBlackout) {
+          this.startLevel(this.levelIndex);
+        } else if (this.levelIndex < window.HYDRA_LEVELS.length - 1) {
           this.startLevel(this.levelIndex + 1);
         } else {
           this.startLevel(0);
@@ -683,6 +695,7 @@
       this.thermalWastePct = 0;
       this.synergyHubs = 0;
       this.synergyBonus = 0;
+      this.thermalBlackout = false;
       this.pendingComplete = false;
       this.completeDelay = 0;
 
@@ -744,6 +757,11 @@
 
       // Priority 1: Switches
       for (const n of this.nodes) {
+        if (n.type === 'source' && dist(x, y, n.x, n.y) <= 38) {
+          this.hover = { kind: 'ember', ref: n, x: n.x, y: n.y };
+          this.canvas.style.cursor = 'pointer';
+          return;
+        }
         if (n.type === 'switch' && dist(x, y, n.x, n.y) <= 30) {
           this.hover = { kind: 'switch', ref: n, x: n.x, y: n.y };
           this.canvas.style.cursor = n.lockTimer > 0 ? 'not-allowed' : 'pointer';
@@ -771,6 +789,64 @@
 
       this.hover = null;
       this.canvas.style.cursor = 'default';
+    }
+
+    _findEmberAt(x, y) {
+      let closest = null;
+      let closestDistance = Infinity;
+      for (const n of this.nodes) {
+        if (n.type !== 'source') continue;
+        const distance = dist(x, y, n.x, n.y);
+        if (distance <= 38 && distance < closestDistance) {
+          closest = n;
+          closestDistance = distance;
+        }
+      }
+      return closest;
+    }
+
+    _stokeEmber(source, amount, label) {
+      if (source.stokeCooldown > 0) {
+        this.showToast(`EMBER READY IN ${source.stokeCooldown.toFixed(1)}s`, 1.1);
+        return false;
+      }
+      const gained = Math.min(amount, 1 - source.temp);
+      if (gained <= 0.001) {
+        this.showToast('EMBER ALREADY AT 100%', 1.1);
+        return false;
+      }
+      source.temp = clamp(source.temp + gained, 0, 1);
+      source.stokeCooldown = 1.2;
+      this.engineer.actionX = source.x;
+      this.engineer.actionY = source.y;
+      this.engineer.actionKind = 'wrench';
+      this.engineer.actionTimer = 0.55;
+      this._spawnSparks(source.x, source.y, 10, '#ffb35b');
+      this.sound.playSwitch();
+      this.showToast(`${label} · +${Math.round(gained * 100)}%`, 1.25);
+      return true;
+    }
+
+    _stokeNearbyEmber() {
+      let closest = null;
+      let closestDistance = Infinity;
+      for (const n of this.nodes) {
+        if (n.type !== 'source') continue;
+        const distance = dist(this.engineer.x, this.engineer.y, n.x, n.y);
+        if (distance <= 350 && distance < closestDistance) {
+          closest = n;
+          closestDistance = distance;
+        }
+      }
+      if (!closest) return false;
+      this._stokeEmber(closest, 0.44, 'LOCAL STOKE');
+      return true;
+    }
+
+    _stokeColdestEmber() {
+      const sources = this.nodes.filter((n) => n.type === 'source');
+      const coldest = sources.reduce((cold, source) => !cold || source.temp < cold.temp ? source : cold, null);
+      if (coldest) this._stokeEmber(coldest, 0.20, 'COLD-CORE STOKE');
     }
 
     _handleClick(x, y) {
@@ -1202,6 +1278,7 @@
 
       // Smooth vane interpolation
       for (const n of this.nodes) {
+        if (n.stokeCooldown > 0) n.stokeCooldown = Math.max(0, n.stokeCooldown - dt);
         if (n.type === 'switch') {
           let diff = n.targetVaneAngle - n.vaneAngle;
           while (diff > Math.PI) diff -= Math.PI * 2;
@@ -1283,6 +1360,16 @@
       // Active gameplay simulation
       this.elapsed += dt;
       if (this.dredgeCd > 0) this.dredgeCd = Math.max(0, this.dredgeCd - dt);
+
+      const sourceNodes = this.nodes.filter((n) => n.type === 'source');
+      for (const source of sourceNodes) {
+        source.temp = Math.max(0, source.temp - 0.0045 * dt);
+        if (source.temp <= 0.001) source.temp = 0;
+      }
+      if (sourceNodes.length && sourceNodes.every((source) => source.temp <= 0.001)) {
+        this._showThermalBlackout();
+        return;
+      }
 
       // Switch EMP lock timers
       for (const n of this.nodes) {
@@ -1372,7 +1459,7 @@
         }
 
         const eff = n.throttleTimer > 0 ? n.throttleFactor : 1.0;
-        const heatPower = n.flow * n.temp * eff;
+        const heatPower = n.flow * n.temp * eff * (1 + n.synergy * 0.18);
         if (heatPower > 0.05) {
           n.charge += this.level.chargeRate * heatPower * dt;
           if (Math.random() < dt * heatPower * 8) {
@@ -1452,6 +1539,21 @@
       this.dredgeBadge.classList.toggle('cooling', cooling);
       this.dredgeLabel.textContent = cooling ? `${this.dredgeCd.toFixed(1)}s` : 'DREDGE';
 
+      const sources = this.nodes.filter((n) => n.type === 'source');
+      const averageHeat = sources.length
+        ? sources.reduce((sum, source) => sum + source.temp, 0) / sources.length
+        : 0;
+      document.getElementById('hudTemp').textContent = `${Math.round(averageHeat * 1000)}°C`;
+      document.getElementById('tempFill').style.width = `${Math.round(averageHeat * 100)}%`;
+      const flow = this.edges.reduce((sum, edge) => sum + edge.flow, 0);
+      document.getElementById('telFlow').textContent = `${flow.toFixed(1)} L/s`;
+      document.getElementById('telSilt').textContent = `${Math.round(this.thermalWastePct)}%`;
+      document.getElementById('telSurge').textContent =
+        `${this.synergyHubs} / +${Math.round(this.synergyBonus * 100)}%`;
+      document.getElementById('telValves').textContent = String(this.stats.switches);
+      document.getElementById('telStatus').textContent =
+        `SILT ${this.slicks.length} · ${sources.filter((source) => source.temp > 0).length} EMBERS LIVE`;
+
       for (const d of this.doors) {
         const pip = this.doorPipsEl.querySelector(`[data-door="${d.id}"]`);
         if (!pip) continue;
@@ -1481,6 +1583,25 @@
       document.getElementById('statSilt').textContent = String(this.stats.siltCleared);
       document.getElementById('btnNextLevel').textContent = isFinal ? 'PLAY AGAIN' : 'NEXT SECTOR';
 
+      this.completeOverlay.classList.remove('hidden');
+    }
+
+    _showThermalBlackout() {
+      this.thermalBlackout = true;
+      this.mode = 'complete';
+      for (const source of this.nodes) {
+        if (source.type === 'source') source.temp = 0;
+      }
+      document.getElementById('completeEyebrow').textContent = 'THERMAL FAILURE';
+      document.getElementById('completeTitle').textContent = 'THERMAL BLACKOUT';
+      document.getElementById('completeRank').textContent = '0';
+      document.getElementById('statTime').textContent = formatClock(this.elapsed);
+      document.getElementById('statSwitches').textContent = String(this.stats.switches);
+      document.getElementById('statEmps').textContent = String(this.stats.emps);
+      document.getElementById('statSilt').textContent = String(this.stats.siltCleared);
+      document.getElementById('btnNextLevel').textContent = 'RETRY SECTOR';
+      document.getElementById('btnReplayLevel').textContent = 'REPLAY';
+      this.sound.playLocked();
       this.completeOverlay.classList.remove('hidden');
     }
 

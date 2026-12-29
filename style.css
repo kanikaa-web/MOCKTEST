@@ -648,6 +648,7 @@ html, body {
 .swatch-emp { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
 .swatch-silt { background: var(--silt); box-shadow: 0 0 6px var(--silt); }
 .swatch-door { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.swatch-ember { background: var(--ember); box-shadow: 0 0 6px var(--ember); }
 
 .guide-keys {
   display: flex;
