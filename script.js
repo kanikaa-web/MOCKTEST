@@ -2038,6 +2038,23 @@
         }
       }
 
+      if (this.levelIndex === 1) {
+        const centralPile = this.nodeMap.p2;
+        const centralSwitch = this.nodeMap.sw4;
+        if (centralPile && centralPile.flow <= 0.05 && centralSwitch && centralSwitch.activeOut === 1) {
+          if (centralSwitch.lockTimer > 0) {
+            return {
+              node: null,
+              text: `SW4 is EMP-locked for ${centralSwitch.lockTimer.toFixed(1)}s; wait for its cage to clear.`
+            };
+          }
+          return {
+            node: centralSwitch,
+            text: 'Toggle SW4 to route cross-linked heat through the central T2 hub.'
+          };
+        }
+      }
+
       const nextSwitch = this.nodes.find((node) => node.type === 'switch' && node.lockTimer <= 0);
       return nextSwitch
         ? { node: nextSwitch, text: 'Check the lowest thermopile charge and route heat with an unlocked valve.' }
