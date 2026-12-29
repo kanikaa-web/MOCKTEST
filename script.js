@@ -2543,6 +2543,39 @@
       ctx.translate(eng.x, eng.y - 15 + bob);
       ctx.scale(1.12, 1.12);
 
+      const walking = Math.abs(eng.targetX - eng.x) > 2;
+      const stride = walking ? Math.sin(eng.walkPhase) * 2 : Math.sin(this.time * 2) * 0.35;
+
+      // Backpack, arms, and stepping legs establish a readable silhouette.
+      ctx.fillStyle = '#405456';
+      ctx.strokeStyle = '#1b292b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(-9, -1, 4, 9, 1.5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#203033';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-3.5, 8);
+      ctx.lineTo(-4 + stride, 12);
+      ctx.lineTo(-6 + stride, 13);
+      ctx.moveTo(3.5, 8);
+      ctx.lineTo(4 - stride, 12);
+      ctx.lineTo(6 - stride, 13);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#d17b3d';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-5, 0);
+      ctx.lineTo(-8, 4);
+      ctx.moveTo(5, 0);
+      ctx.lineTo(eng.facing * (8 + (eng.actionTimer > 0 ? 2 : 0)), 3);
+      ctx.stroke();
+
       // Copper coat body
       ctx.fillStyle = '#bd6c33';
       ctx.strokeStyle = '#332012';
@@ -2550,6 +2583,14 @@
       ctx.beginPath();
       ctx.roundRect(-6.5, -3, 13, 13, 3);
       ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f2bb6f';
+      ctx.fillRect(-4, 3, 8, 1.5);
+      ctx.strokeStyle = 'rgba(255, 222, 169, 0.62)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-2, -1);
+      ctx.lineTo(-2, 2);
       ctx.stroke();
 
       // Brass hardhat
@@ -2566,6 +2607,18 @@
       ctx.beginPath();
       ctx.arc(eng.facing * 4.5, -10.5, 2, 0, Math.PI * 2);
       ctx.fill();
+
+      if (eng.actionTimer > 0) {
+        ctx.strokeStyle = eng.actionKind === 'steam' ? '#b9fff0' : '#ffe1a0';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(eng.facing * 8, 3);
+        ctx.lineTo(eng.facing * 12, -1);
+        ctx.lineTo(eng.facing * 15, 0);
+        ctx.lineTo(eng.facing * 12, 2);
+        ctx.stroke();
+      }
 
       ctx.restore();
     }
