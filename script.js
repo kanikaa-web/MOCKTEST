@@ -151,6 +151,9 @@
       this.empFill = document.getElementById('empFill');
       this.empTimerEl = document.getElementById('empTimer');
       this.doorPipsEl = document.getElementById('doorPips');
+      this.coreListEl = document.getElementById('coreList');
+      this.coreCountBadgeEl = document.getElementById('coreCountBadge');
+      this.coreRows = new Map();
       this.dredgeBadge = document.getElementById('dredgeBadge');
       this.dredgeLabel = document.getElementById('dredgeBadge');
       this.hudClock = document.getElementById('hudClock');
@@ -709,6 +712,7 @@
       // Pre-compute initial flow immediately so frame 1 looks gorgeous
       this._solveFlow();
       this._rebuildDoorPips();
+      this._rebuildCoreRows();
       this._syncHud();
 
       if (startPlaying) {
@@ -737,6 +741,32 @@
         fill.className = 'door-pip-fill';
         pip.appendChild(fill);
         this.doorPipsEl.appendChild(pip);
+      }
+    }
+
+    _rebuildCoreRows() {
+      this.coreListEl.replaceChildren();
+      this.coreRows.clear();
+      for (const source of this.nodes.filter((n) => n.type === 'source')) {
+        const row = document.createElement('div');
+        row.className = 'core-row';
+        const label = document.createElement('span');
+        label.className = 'core-id';
+        const dot = document.createElement('i');
+        dot.className = 'core-dot';
+        const labelText = document.createElement('span');
+        labelText.textContent = source.id.toUpperCase();
+        label.append(dot, labelText);
+        const bar = document.createElement('div');
+        bar.className = 'core-bar';
+        const fill = document.createElement('div');
+        fill.className = 'core-bar-fill';
+        bar.appendChild(fill);
+        const temp = document.createElement('span');
+        temp.className = 'core-temp';
+        row.append(label, bar, temp);
+        this.coreListEl.appendChild(row);
+        this.coreRows.set(source.id, { row, fill, temp });
       }
     }
 
@@ -1543,6 +1573,18 @@
       const averageHeat = sources.length
         ? sources.reduce((sum, source) => sum + source.temp, 0) / sources.length
         : 0;
+      let activeCores = 0;
+      for (const source of sources) {
+        const row = this.coreRows.get(source.id);
+        const heatPct = Math.round(source.temp * 100);
+        if (row) {
+          row.fill.style.width = `${heatPct}%`;
+          row.temp.textContent = `${heatPct}%`;
+          row.row.classList.toggle('cold', source.temp <= 0.001);
+        }
+        if (source.temp > 0.001) activeCores++;
+      }
+      this.coreCountBadgeEl.textContent = `${activeCores} ACTIVE`;
       document.getElementById('hudTemp').textContent = `${Math.round(averageHeat * 1000)}°C`;
       document.getElementById('tempFill').style.width = `${Math.round(averageHeat * 100)}%`;
       const flow = this.edges.reduce((sum, edge) => sum + edge.flow, 0);
