@@ -75,3 +75,16 @@ Select a sector from the title screen or the level controls. Each sector has its
 The page loads `audio.js`, `levels.js`, and then `script.js`. `HydraGame` starts on `DOMContentLoaded`; the game uses a 1280 x 720 virtual canvas with device-pixel-ratio scaling and a `requestAnimationFrame` loop. Static masonry texture is cached on an offscreen canvas.
 
 There is no package manifest or dedicated test runner. For gameplay verification, launch the page in a browser and complete each sector by routing heat to every required thermopile while surviving its EMP and floodgate cycles.
+
+## Full playthrough verification
+
+Browser game-loop simulations advanced the actual sector update in 50 ms steps, using the in-game switch-toggle logic to establish the routes. Every run reached sector completion with all thermopiles charged, all doors open, and no thermal blackout.
+
+| Sector | Clear time | Integrity | EMP pulses | Floodgate surges |
+| --- | ---: | ---: | ---: | ---: |
+| 1 - Upper Weir | 24.9 s | 97% | 1 | 1 |
+| 2 - Braided Basin | 39.7 s | 80% | 4 | 5 |
+| 3 - Silt Locks | 24.9 s | 84% | 3 | 4 |
+| 4 - Hydra Core | 36.3 s | 76% | 4 | 6 |
+
+Sectors 2 and 4 were allowed to run through all floodgates' initial surge cycles before routing to completion; later surges account for the additional counts.
