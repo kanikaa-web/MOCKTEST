@@ -12,9 +12,9 @@
       empInterval: 24.0,
       empLockDuration: 2.5,
       empPylon: { x: 640, y: 86 },
-      coolingFactor: 0.36,
+      coolingFactor: 0.5,
       dredgeCooldown: 1.0,
-      chargeRate: 5.6,
+      chargeRate: 6.8,
       decayRate: 1.2,
       coolantTempC: 18,
       nodes: [

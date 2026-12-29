@@ -26,7 +26,7 @@
       </nav>
 
       <div class="topbar-actions">
-        <button id="btnGuide" class="ctrl-btn" type="button" aria-expanded="false" aria-controls="guideDrawer">
+        <button id="btnGuide" class="ctrl-btn" type="button" title="Toggle guide (G)" aria-expanded="false" aria-controls="guideDrawer">
           <span>GUIDE</span>
         </button>
         <button id="btnMute" class="ctrl-btn" type="button" aria-pressed="false">
@@ -70,11 +70,15 @@
             <button class="dpad-button dpad-down" type="button" data-move="down" aria-label="Move down">▼</button>
           </div>
 
-          <!-- Floating Guide Drawer (toggled via GUIDE button or ?) -->
+          <!-- Floating Guide Drawer (toggled via GUIDE, G, or ?) -->
           <aside id="guideDrawer" class="guide-drawer hidden" aria-label="Operator field guide">
             <div class="guide-head">
               <span>OPERATOR GUIDE</span>
               <button id="btnCloseGuide" class="mini-close" type="button" aria-label="Close guide">×</button>
+            </div>
+            <div class="guide-recommendation" aria-live="polite" aria-atomic="true">
+              <span>NEXT RECOMMENDED ACTION</span>
+              <p id="guideRecommendationText"></p>
             </div>
             <div class="guide-grid">
               <div class="guide-item">
@@ -102,6 +106,7 @@
               <span><kbd>Tap</kbd> Switch / Dredge</span>
               <span><kbd>Arrows / WASD</kbd> Move</span>
               <span><kbd>E / Space</kbd> Toggle nearby valve</span>
+              <span><kbd>G</kbd> Toggle guide</span>
               <span><kbd>1–6</kbd> Switch · <kbd>Q</kbd> Next unlocked</span>
               <span><kbd>F</kbd> Stoke coldest ember</span>
               <span><kbd>Esc</kbd> Pause</span>

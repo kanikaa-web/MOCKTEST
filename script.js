@@ -180,6 +180,8 @@
       this.dredgeLabel = document.getElementById('dredgeBadge');
       this.hudClock = document.getElementById('hudClock');
       this.legendBar = document.getElementById('guideDrawer');
+      this.guideRecommendationText = document.getElementById('guideRecommendationText');
+      this.recommendedAction = null;
       this.toastEl = document.getElementById('toast');
 
       this.titleOverlay = document.getElementById('titleOverlay');
@@ -475,14 +477,20 @@
           }
         } else if (e.key === 'm' || e.key === 'M') {
           this.toggleMute();
+        } else if (e.key === 'g' || e.key === 'G') {
+          if (!e.repeat) {
+            e.preventDefault();
+            this._toggleGuide();
+          }
         } else if (/^[1-6]$/.test(e.key)) {
           const index = Number(e.key) - 1;
           if (this.mode === 'title' && index < window.HYDRA_LEVELS.length) this._selectLevel(index);
           else if (this.mode === 'playing') this._toggleSwitchHotkey(index);
         } else if (e.key === '?') {
-          this.legendBar.classList.toggle('hidden');
+          e.preventDefault();
+          this._toggleGuide();
         } else if (e.key === 'Escape') {
-          this.legendBar.classList.add('hidden');
+          this._toggleGuide(false);
           if (this.mode === 'playing') this.togglePause();
           else if (this.mode === 'paused') this.togglePause();
         }
@@ -541,16 +549,9 @@
       });
 
       document.getElementById('btnGuide').addEventListener('click', () => {
-        this.legendBar.classList.toggle('hidden');
-        document.getElementById('btnGuide').setAttribute(
-          'aria-expanded',
-          String(!this.legendBar.classList.contains('hidden'))
-        );
+        this._toggleGuide();
       });
-      document.getElementById('btnCloseGuide').addEventListener('click', () => {
-        this.legendBar.classList.add('hidden');
-        document.getElementById('btnGuide').setAttribute('aria-expanded', 'false');
-      });
+      document.getElementById('btnCloseGuide').addEventListener('click', () => this._toggleGuide(false));
 
       document.getElementById('btnMute').addEventListener('click', () => {
         this.sound.unlock();
@@ -634,6 +635,15 @@
       const x = (cx - rect.left - this.offsetX) / this.scale;
       const y = (cy - rect.top - this.offsetY) / this.scale;
       return { x, y };
+    }
+
+    _toggleGuide(forceOpen) {
+      const shouldOpen = forceOpen === undefined
+        ? this.legendBar.classList.contains('hidden')
+        : forceOpen;
+      this.legendBar.classList.toggle('hidden', !shouldOpen);
+      document.getElementById('btnGuide').setAttribute('aria-expanded', String(shouldOpen));
+      this._syncGuideRecommendation();
     }
 
     toggleMute() {
@@ -820,6 +830,7 @@
         document.getElementById('iconPause').classList.remove('hidden');
         document.getElementById('iconPlay').classList.add('hidden');
         if (this.levelIndex === 0) this._setTutorialStep(0, true);
+        this._syncGuideRecommendation();
         this.showToast(`SECTOR ${def.id}: ${def.name}`, 1.8);
       }
     }
@@ -1974,6 +1985,72 @@
         const fill = pip.querySelector('.door-pip-fill');
         fill.style.width = `${Math.round(d.progress * 100)}%`;
       }
+      this._syncGuideRecommendation();
+    }
+
+    _getRecommendedAction() {
+      if (this.mode !== 'playing') {
+        return { node: null, text: 'Start a sector for live routing and hazard guidance.' };
+      }
+
+      if (this.empTimer <= 2.4) {
+        return { node: null, text: 'EMP imminent: keep clear of the last-used valve until the pulse passes.' };
+      }
+
+      const warnedGate = this.floodgates.find((gate) => gate.state === 'telegraph');
+      if (warnedGate) {
+        return { node: warnedGate.crossing, text: 'Floodgate surge soon. Move away from the amber-striped crossing.' };
+      }
+
+      if (this.doors.length && this.doors.every((door) => door.open)) {
+        const openDoors = this.doors.map((door) => door.label).join(' + ');
+        return { node: null, text: `${openDoors} open; sector completion is processing.` };
+      }
+
+      if (this.levelIndex === 0) {
+        const coldestEmber = this.nodes
+          .filter((node) => node.type === 'source')
+          .reduce((cold, source) => !cold || source.temp < cold.temp ? source : cold, null);
+        if (coldestEmber && coldestEmber.temp < 0.35) {
+          return {
+            node: coldestEmber,
+            text: `Stoke ${coldestEmber.id.toUpperCase()} with F or click it before it cools out.`
+          };
+        }
+
+        const southPile = this.nodeMap.p2;
+        const southValve = this.nodeMap.sw2;
+        if (southPile && southPile.flow <= 0.05 && southValve && southValve.activeOut === 0) {
+          if (southValve.lockTimer > 0) {
+            return { node: null, text: `SW2 is EMP-locked for ${southValve.lockTimer.toFixed(1)}s; wait for its cage to clear.` };
+          }
+          return { node: southValve, text: 'Toggle SW2 to route the south ember into the idle thermopile.' };
+        }
+
+        const piles = this.nodes.filter((node) => node.type === 'pile' && !node.completed);
+        const lowestPile = piles.reduce((lowest, pile) => !lowest || pile.charge < lowest.charge ? pile : lowest, null);
+        if (lowestPile) {
+          const charge = Math.round((lowestPile.charge / lowestPile.capacity) * 100);
+          return {
+            node: lowestPile,
+            text: `Both branches need heat. Keep SW1/SW2 flowing; ${lowestPile.label} is at ${charge}%.`
+          };
+        }
+      }
+
+      const nextSwitch = this.nodes.find((node) => node.type === 'switch' && node.lockTimer <= 0);
+      return nextSwitch
+        ? { node: nextSwitch, text: 'Check the lowest thermopile charge and route heat with an unlocked valve.' }
+        : { node: null, text: 'Wait for a valve lock or hazard warning to clear.' };
+    }
+
+    _syncGuideRecommendation() {
+      this.recommendedAction = this._getRecommendedAction();
+      const targetOnRight = this.recommendedAction.node && this.recommendedAction.node.x > VW * 0.5;
+      this.legendBar.classList.toggle('guide-left', Boolean(targetOnRight));
+      if (this.guideRecommendationText && this.guideRecommendationText.textContent !== this.recommendedAction.text) {
+        this.guideRecommendationText.textContent = this.recommendedAction.text;
+      }
     }
 
     _syncEmpStatus() {
@@ -2614,6 +2691,7 @@
     }
 
     _drawNodes(ctx) {
+      this._drawRecommendedAction(ctx);
       for (const n of this.nodes) {
         if (n.type === 'source') this._drawSourceNode(ctx, n);
         else if (n.type === 'split' || n.type === 'merge') this._drawJunctionNode(ctx, n);
@@ -2621,6 +2699,34 @@
         else if (n.type === 'switch') this._drawSwitchNode(ctx, n);
         else if (n.type === 'pile') this._drawPileNode(ctx, n);
       }
+    }
+
+    _drawRecommendedAction(ctx) {
+      if (
+        this.mode !== 'playing' ||
+        this.legendBar.classList.contains('hidden') ||
+        !this.recommendedAction ||
+        !this.recommendedAction.node
+      ) {
+        return;
+      }
+
+      const target = this.recommendedAction.node;
+      const radius = target.type === 'pile' ? 43 : target.type === 'crossing' ? 42 : 39;
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 5);
+      ctx.save();
+      ctx.strokeStyle = `rgba(109, 229, 219, ${0.62 + pulse * 0.36})`;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(target.x, target.y, radius + pulse * 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#bffff0';
+      ctx.font = '900 8px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('NEXT', target.x, target.y - radius - 7);
+      ctx.restore();
     }
 
     _drawSourceNode(ctx, n) {

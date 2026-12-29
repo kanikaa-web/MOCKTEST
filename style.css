@@ -791,6 +791,11 @@ html, body {
   gap: 9px;
 }
 
+.guide-drawer.guide-left {
+  right: auto;
+  left: 12px;
+}
+
 .guide-head {
   display: flex;
   align-items: center;
@@ -799,6 +804,28 @@ html, body {
   font-weight: 800;
   letter-spacing: 0.16em;
   color: var(--brass-bright);
+}
+
+.guide-recommendation {
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 202, 117, 0.58);
+  border-radius: 7px;
+  background: linear-gradient(110deg, rgba(91, 56, 23, 0.38), rgba(17, 37, 37, 0.75));
+  box-shadow: inset 0 0 12px rgba(255, 171, 75, 0.08);
+}
+
+.guide-recommendation span {
+  color: #ffd28a;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+.guide-recommendation p {
+  margin-top: 3px;
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .mini-close {
@@ -1149,6 +1176,12 @@ button:focus-visible {
 }
 
 @media (max-width: 640px), (max-height: 520px) {
+  .guide-drawer {
+    width: min(270px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+  }
+
   .tutorial-coach {
     top: 8px;
     width: min(190px, calc(100% - 24px));
