@@ -726,6 +726,7 @@
         charge: 0,
         synergy: 0,
         rotorAngle: 0,
+        rotorSpeed: 0,
         throttleTimer: 0,
         throttleMax: 0,
         throttleFactor: 1,
@@ -1650,12 +1651,14 @@
           let diff = n.targetVaneAngle - n.vaneAngle;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          n.vaneAngle += diff * Math.min(1, dt * 16);
+          n.vaneAngle += diff * (1 - Math.exp(-14 * dt));
           if (n.rejectShake > 0) n.rejectShake = Math.max(0, n.rejectShake - dt);
         }
         if (n.type === 'pile') {
           const power = n.flow * n.temp * (n.throttleTimer > 0 ? n.throttleFactor : 1);
-          n.rotorAngle += (n.completed ? 4.2 : 0.6 + power * 7.5) * dt;
+          const targetSpeed = n.completed ? 4.2 : 0.6 + power * 7.5;
+          n.rotorSpeed += (targetSpeed - n.rotorSpeed) * (1 - Math.exp(-5.5 * dt));
+          n.rotorAngle += n.rotorSpeed * dt;
         }
       }
 
@@ -3422,7 +3425,8 @@
         const y = d.y;
         const h = 92;
         const w = 112;
-        const slide = d.openAnim * 28;
+        const openingEase = 1 - Math.pow(1 - clamp(d.openAnim, 0, 1), 3);
+        const slide = openingEase * 28;
 
         ctx.save();
         // Door recessed alcove glow
