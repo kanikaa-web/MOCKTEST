@@ -81,7 +81,7 @@
       empPylon: { x: 640, y: 86 },
       coolingFactor: 0.4,
       dredgeCooldown: 1.05,
-      chargeRate: 25,
+      chargeRate: 14,
       decayRate: 3.6,
       coolantTempC: 14,
       nodes: [
