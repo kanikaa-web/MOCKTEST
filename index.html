@@ -57,6 +57,11 @@
             </div>
           </div>
 
+          <aside id="tutorialCoach" class="tutorial-coach hidden" role="status" aria-live="polite">
+            <span id="tutorialStep" class="tutorial-step">GUIDED HINT 1/4</span>
+            <p id="tutorialText"></p>
+          </aside>
+
           <div id="touchDpad" class="touch-dpad hidden" role="group" aria-label="Move engineer">
             <button class="dpad-button dpad-up" type="button" data-move="up" aria-label="Move up">▲</button>
             <button class="dpad-button dpad-left" type="button" data-move="left" aria-label="Move left">◀</button>
@@ -78,11 +83,11 @@
               </div>
               <div class="guide-item">
                 <span class="swatch swatch-emp"></span>
-                <div><strong>EMP Pulse</strong> — The countdown warns before each pulse; it shock-cages the last toggled valve. Flip a decoy switch before discharge.</div>
+                <div><strong>EMP Pulse</strong> — The violet countdown warns before each pulse; it briefly shock-cages the last toggled valve. Level 1 uses a slower pulse and shorter lock.</div>
               </div>
               <div class="guide-item">
                 <span class="swatch swatch-silt"></span>
-                <div><strong>Floodgates &amp; Silt</strong> — Amber lock arcs warn before a surge. Dodge it: surges damage integrity, knock you back, throttle nearby piles, and leave 0.68x-speed slicks. Click slicks to dredge.</div>
+                <div><strong>Floodgates &amp; Silt</strong> — Amber lock arcs preview the danger lane. Level 1 gives a five-second preview; later surges damage integrity, knock you back, throttle nearby piles, and leave 0.68x-speed slicks. Click slicks to dredge.</div>
               </div>
               <div class="guide-item">
                 <span class="swatch swatch-door"></span>
@@ -198,7 +203,7 @@
             </div>
 
             <div class="readout">
-              <span class="ro-label amber">T · TEMP</span>
+              <span id="tempLabel" class="ro-label amber">T · TEMP</span>
               <span id="hudTemp" class="ro-val mono amber">680°C</span>
               <div class="mini-bar"><div id="tempFill" class="mini-fill amber-fill"></div></div>
             </div>

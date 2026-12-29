@@ -156,6 +156,9 @@
       this.empWarningMessage = document.getElementById('empWarningMessage');
       this.empWarningCountdown = document.getElementById('empWarningCountdown');
       this.empWarningFill = document.getElementById('empWarningFill');
+      this.tutorialCoach = document.getElementById('tutorialCoach');
+      this.tutorialStepEl = document.getElementById('tutorialStep');
+      this.tutorialTextEl = document.getElementById('tutorialText');
       this.empTargetEl = document.getElementById('empTargetVal');
       this.empLockedEl = document.getElementById('empLockedVal');
       this.empPulsesEl = document.getElementById('empPulsesVal');
@@ -166,6 +169,7 @@
       this.integrityWidget = document.getElementById('integrityWidget');
       this.integrityEl = document.getElementById('hudIntegrity');
       this.integrityFill = document.getElementById('integrityFill');
+      this.tempLabelEl = document.getElementById('tempLabel');
       this.doorPipsEl = document.getElementById('doorPips');
       this.coreListEl = document.getElementById('coreList');
       this.coreCountBadgeEl = document.getElementById('coreCountBadge');
@@ -216,6 +220,7 @@
       this.empFlash = 0;
       this.damageFlash = 0;
       this.integrity = 100;
+      this.tutorialStep = -1;
       this.stats = { switches: 0, emps: 0, siltCleared: 0 };
       this.thermalWaste = 0;
       this.thermalInput = 0;
@@ -772,6 +777,7 @@
       this.empFlash = 0;
       this.damageFlash = 0;
       this.integrity = 100;
+      this.tutorialStep = -1;
       this.stats = { switches: 0, emps: 0, siltCleared: 0 };
       this.thermalWaste = 0;
       this.thermalInput = 0;
@@ -801,6 +807,7 @@
       this._rebuildDoorPips();
       this._rebuildCoreRows();
       this._syncHud();
+      this.tutorialCoach.classList.add('hidden');
 
       if (startPlaying) {
         this.mode = 'playing';
@@ -810,6 +817,7 @@
         this.hud.classList.remove('hidden');
         document.getElementById('iconPause').classList.remove('hidden');
         document.getElementById('iconPlay').classList.add('hidden');
+        if (this.levelIndex === 0) this._setTutorialStep(0, true);
         this.showToast(`SECTOR ${def.id}: ${def.name}`, 1.8);
       }
     }
@@ -993,6 +1001,7 @@
       this.sound.playSwitch();
       this._spawnSparks(node.x, node.y, 8, '#ffd27d');
       this._commandEngineer(node.x, node.y, 'wrench');
+      if (this.levelIndex === 0 && this.tutorialStep === 0) this._setTutorialStep(1);
       return true;
     }
 
@@ -1729,6 +1738,7 @@
 
       // EMP countdown
       this.empTimer -= dt;
+      if (this.levelIndex === 0 && this.empTimer <= 2.4) this._setTutorialStep(3);
       if (this.empTimer <= 1.6 && !this.empWarnPlayed) {
         this.empWarnPlayed = true;
         this.sound.playEmpCharge();
@@ -1740,12 +1750,19 @@
       // Floodgate lock cycles
       for (const fg of this.floodgates) {
         fg.timer -= dt;
-        if (fg.state === 'idle' && fg.timer <= 2.2) {
+        if (fg.state === 'idle' && fg.timer <= (fg.warningDuration || 2.2)) {
           fg.state = 'telegraph';
           if (!fg.warnPlayed) {
             fg.warnPlayed = true;
             this.sound.playFloodWarning();
           }
+        }
+        if (
+          this.levelIndex === 0 &&
+          this.tutorialStep === 1 &&
+          this.floodgates.some((fg) => fg.state === 'telegraph')
+        ) {
+          this._setTutorialStep(2);
         }
         if (fg.state === 'telegraph' && fg.timer <= 0) {
           fg.state = 'surge';

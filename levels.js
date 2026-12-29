@@ -3,77 +3,65 @@
   window.HYDRA_LEVELS = [
     /* ──────────────────────────────────────────────────────────
        LEVEL 1 — UPPER WEIR
-       1 Ember Source · 3 Switches · 1 Crossing · 1 Floodgate · 2 Piles · 2 Doors
+       2 Ember Sources · 2 Switches · 1 Crossing · 1 Floodgate · 2 Piles · 1 Door
        ────────────────────────────────────────────────────────── */
     {
       id: 1,
       name: 'UPPER WEIR',
-      parTime: 42,
-      empInterval: 11.0,
-      empLockDuration: 6.0,
+      parTime: 48,
+      empInterval: 32.0,
+      empLockDuration: 2.5,
       empPylon: { x: 640, y: 86 },
       coolingFactor: 0.36,
       dredgeCooldown: 1.0,
-      chargeRate: 24,
-      decayRate: 3.0,
+      chargeRate: 5.6,
+      decayRate: 1.2,
+      coolantTempC: 18,
       nodes: [
-        { id: 'src1', type: 'source', x: 116, y: 390, flow: 1.15, temp: 1.0, label: 'EMBER WEIR' },
+        { id: 'src1', type: 'source', x: 112, y: 292, flow: 1.0, temp: 1.0, label: 'NORTH EMBER' },
+        { id: 'src2', type: 'source', x: 112, y: 500, flow: 1.0, temp: 1.0, label: 'SOUTH EMBER' },
 
-        { id: 'sw1', type: 'switch', x: 278, y: 390, activeOut: 0 },
+        { id: 'sw1', type: 'switch', x: 292, y: 292, activeOut: 0 },
+        { id: 'sw2', type: 'switch', x: 292, y: 500, activeOut: 0 },
 
-        { id: 'sp1', type: 'split', x: 448, y: 248 },
-        { id: 'sp2', type: 'split', x: 448, y: 532 },
+        { id: 'cx1', type: 'crossing', x: 642, y: 500 },
+        { id: 'mg1', type: 'merge', x: 832, y: 270 },
+        { id: 'mg2', type: 'merge', x: 832, y: 510 },
 
-        { id: 'sw2', type: 'switch', x: 640, y: 178, activeOut: 0 },
-        { id: 'cx1', type: 'crossing', x: 640, y: 390 },
-        { id: 'sw3', type: 'switch', x: 640, y: 602, activeOut: 1 },
-
-        { id: 'mg1', type: 'merge', x: 832, y: 256 },
-        { id: 'mg2', type: 'merge', x: 832, y: 524 },
-
-        { id: 'p1', type: 'pile', x: 966, y: 256, doorId: 'd1', capacity: 100, label: 'N-1' },
-        { id: 'p2', type: 'pile', x: 966, y: 524, doorId: 'd2', capacity: 100, label: 'S-1' }
+        { id: 'p1', type: 'pile', x: 966, y: 270, doorId: 'd1', capacity: 100, label: 'N-1' },
+        { id: 'p2', type: 'pile', x: 966, y: 510, doorId: 'd1', capacity: 100, label: 'S-1' }
       ],
       edges: [
         { from: 'src1', to: 'sw1', curve: 0 },
-        { from: 'sw1', to: 'sp1', outIndex: 0, curve: -26 },
-        { from: 'sw1', to: 'sp2', outIndex: 1, curve: 26 },
-
-        { from: 'sp1', to: 'sw2', curve: -20 },
-        { from: 'sp1', to: 'cx1', curve: 22 },
-        { from: 'sp2', to: 'cx1', curve: -22 },
-        { from: 'sp2', to: 'sw3', curve: 20 },
-
-        { from: 'sw2', to: 'mg1', outIndex: 0, curve: -18 },
-        { from: 'sw2', to: 'mg2', outIndex: 1, curve: -36 },
-
-        { from: 'cx1', to: 'mg1', curve: -16 },
-        { from: 'cx1', to: 'mg2', curve: 16 },
-
-        { from: 'sw3', to: 'mg1', outIndex: 0, curve: 36 },
-        { from: 'sw3', to: 'mg2', outIndex: 1, curve: 18 },
+        { from: 'src2', to: 'sw2', curve: 0 },
+        { from: 'sw1', to: 'mg1', outIndex: 0, curve: -12 },
+        { from: 'sw1', to: 'mg2', outIndex: 1, curve: 26 },
+        { from: 'sw2', to: 'mg1', outIndex: 0, curve: -48 },
+        { from: 'sw2', to: 'cx1', outIndex: 1, curve: 0 },
+        { from: 'cx1', to: 'mg2', curve: -10 },
 
         { from: 'mg1', to: 'p1', curve: 0 },
         { from: 'mg2', to: 'p2', curve: 0 }
       ],
       doors: [
-        { id: 'd1', label: 'NORTH SEAL', y: 256, piles: ['p1'] },
-        { id: 'd2', label: 'SOUTH SEAL', y: 524, piles: ['p2'] }
+        { id: 'd1', label: 'A1', y: 390, piles: ['p1', 'p2'] }
       ],
       floodgates: [
         {
           id: 'fg1',
           crossingId: 'cx1',
           gx: 640,
-          gy: 292,
+          gy: 420,
           exitX: 640,
-          exitY: 488,
-          interval: 15.5,
-          offset: 6.5,
-          throttleRadius: 378,
-          throttleDuration: 3.4,
-          throttleFactor: 0.44,
-          siltDuration: 11.5
+          exitY: 578,
+          interval: 26,
+          offset: 14,
+          warningDuration: 5,
+          throttleRadius: 350,
+          throttleDuration: 2.2,
+          throttleFactor: 0.76,
+          siltDuration: 6.5,
+          integrityDamage: 3
         }
       ],
       gantry: { x: 240, y: 690, width: 780 }
